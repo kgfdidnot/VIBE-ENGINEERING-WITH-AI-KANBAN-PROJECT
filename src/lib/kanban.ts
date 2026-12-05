@@ -1,0 +1,253 @@
+export type AccentColor = "indigo" | "coral" | "teal";
+
+export type ThemeMode = "day" | "night";
+
+export interface Card {
+  id: string;
+  title: string;
+  details: string;
+  assignee: string;
+}
+
+export interface Column {
+  id: string;
+  title: string;
+  accent: AccentColor;
+  cards: Card[];
+}
+
+export interface BoardState {
+  columns: Column[];
+}
+
+export type BoardAction =
+  | { type: "RENAME_COLUMN"; columnId: string; title: string }
+  | {
+      type: "ADD_CARD";
+      columnId: string;
+      title: string;
+      details: string;
+      assignee: string;
+      id?: string;
+    }
+  | { type: "DELETE_CARD"; columnId: string; cardId: string }
+  | { type: "MOVE_CARD"; activeId: string; overId: string };
+
+export const INITIAL_BOARD: BoardState = {
+  columns: [
+    {
+      id: "col-backlog",
+      title: "Backlog",
+      accent: "indigo",
+      cards: [
+        {
+          id: "card-1",
+          title: "Define Q4 onboarding metrics",
+          details: "Align activation milestones across product and analytics.",
+          assignee: "Maya Lin",
+        },
+        {
+          id: "card-2",
+          title: "Audit mobile breakpoint spacing",
+          details: "Verify column scroll behavior on compact tablet viewports.",
+          assignee: "Devon Brooks",
+        },
+      ],
+    },
+    {
+      id: "col-todo",
+      title: "To Do",
+      accent: "coral",
+      cards: [
+        {
+          id: "card-3",
+          title: "Draft API error copy guide",
+          details: "Standardize actionable recovery messages for client forms.",
+          assignee: "Priya Nair",
+        },
+        {
+          id: "card-4",
+          title: "Configure CI bundle budget",
+          details: "Track client route chunk sizes on pull requests.",
+          assignee: "Lucas Meyer",
+        },
+      ],
+    },
+    {
+      id: "col-progress",
+      title: "In Progress",
+      accent: "teal",
+      cards: [
+        {
+          id: "card-5",
+          title: "Build Day and Night tokens",
+          details: "Calibrate contrast ratios for indigo, coral, and teal accents.",
+          assignee: "Elena Vance",
+        },
+        {
+          id: "card-6",
+          title: "Implement drag overlay physics",
+          details: "Smooth card elevation and drop transitions across columns.",
+          assignee: "Maya Lin",
+        },
+      ],
+    },
+    {
+      id: "col-review",
+      title: "In Review",
+      accent: "indigo",
+      cards: [
+        {
+          id: "card-7",
+          title: "Review accessibility focus rings",
+          details: "Ensure keyboard drag-and-drop and form controls meet WCAG AA.",
+          assignee: "Devon Brooks",
+        },
+      ],
+    },
+    {
+      id: "col-done",
+      title: "Done",
+      accent: "teal",
+      cards: [
+        {
+          id: "card-8",
+          title: "Establish component tokens",
+          details: "Document surface elevations, border radii, and type scale.",
+          assignee: "Priya Nair",
+        },
+        {
+          id: "card-9",
+          title: "Finalize sprint kickoff roster",
+          details: "Confirm owners across design, frontend, and QA streams.",
+          assignee: "Lucas Meyer",
+        },
+      ],
+    },
+  ],
+};
+
+function findCardLocation(
+  columns: Column[],
+  cardId: string
+): { columnIndex: number; cardIndex: number } | null {
+  for (let columnIndex = 0; columnIndex < columns.length; columnIndex++) {
+    const cardIndex = columns[columnIndex].cards.findIndex(
+      (card) => card.id === cardId
+    );
+    if (cardIndex !== -1) {
+      return { columnIndex, cardIndex };
+    }
+  }
+  return null;
+}
+
+export function createCardId(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return `card-${crypto.randomUUID()}`;
+  }
+  return `card-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+export function boardReducer(
+  state: BoardState,
+  action: BoardAction
+): BoardState {
+  switch (action.type) {
+    case "RENAME_COLUMN": {
+      const nextTitle = action.title.trim();
+      if (!nextTitle) return state;
+
+      return {
+        columns: state.columns.map((col) =>
+          col.id === action.columnId ? { ...col, title: nextTitle } : col
+        ),
+      };
+    }
+
+    case "ADD_CARD": {
+      const title = action.title.trim();
+      if (!title) return state;
+
+      const details = action.details.trim();
+      const assignee = action.assignee.trim() || "Unassigned";
+      const newCard: Card = {
+        id: action.id ?? createCardId(),
+        title,
+        details,
+        assignee,
+      };
+
+      return {
+        columns: state.columns.map((col) =>
+          col.id === action.columnId
+            ? { ...col, cards: [...col.cards, newCard] }
+            : col
+        ),
+      };
+    }
+
+    case "DELETE_CARD": {
+      return {
+        columns: state.columns.map((col) =>
+          col.id === action.columnId
+            ? {
+                ...col,
+                cards: col.cards.filter((card) => card.id !== action.cardId),
+              }
+            : col
+        ),
+      };
+    }
+
+    case "MOVE_CARD": {
+      const { activeId, overId } = action;
+      if (activeId === overId) return state;
+
+      const source = findCardLocation(state.columns, activeId);
+      if (!source) return state;
+
+      const overCard = findCardLocation(state.columns, overId);
+      const overColIndex = state.columns.findIndex((col) => col.id === overId);
+
+      if (!overCard && overColIndex === -1) return state;
+
+      const targetColIndex = overCard ? overCard.columnIndex : overColIndex;
+      if (!overCard && source.columnIndex === targetColIndex) return state;
+
+      const nextColumns = state.columns.map((col) => ({
+        ...col,
+        cards: [...col.cards],
+      }));
+
+      const [movedCard] = nextColumns[source.columnIndex].cards.splice(
+        source.cardIndex,
+        1
+      );
+
+      if (overCard) {
+        nextColumns[targetColIndex].cards.splice(overCard.cardIndex, 0, movedCard);
+      } else {
+        nextColumns[targetColIndex].cards.push(movedCard);
+      }
+
+      return { columns: nextColumns };
+    }
+  }
+}
+
+export function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "?";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
+export function getAssigneeAccent(name: string): AccentColor {
+  const accents: AccentColor[] = ["indigo", "coral", "teal"];
+  let hash = 0;
+  for (let i = 0; i < name.length; i++) {
+    hash = (hash * 31 + name.charCodeAt(i)) >>> 0;
+  }
+  return accents[hash % accents.length];
+}

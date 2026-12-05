@@ -1,0 +1,83 @@
+@import "tailwindcss";
+
+:root,
+[data-theme="day"] {
+  --bg-canvas: #f3f6fc;
+  --bg-glow-a: rgba(79, 70, 229, 0.1);
+  --bg-glow-b: rgba(13, 148, 136, 0.09);
+  --bg-glow-c: rgba(249, 115, 22, 0.07);
+  --bg-header: rgba(255, 255, 255, 0.86);
+  --bg-column: #e9eef8;
+  --bg-column-over: #dfe7f7;
+  --bg-card: #ffffff;
+  --bg-card-hover: #ffffff;
+  --bg-input: #ffffff;
+  --border-subtle: #d6dfee;
+  --border-strong: #b9c7df;
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --text-muted: #64748b;
+  --shadow-card: 0 1px 3px rgba(15, 23, 42, 0.07), 0 1px 2px rgba(15, 23, 42, 0.04);
+  --shadow-card-hover: 0 10px 24px -6px rgba(15, 23, 42, 0.12), 0 4px 10px -4px rgba(79, 70, 229, 0.12);
+  --shadow-drag: 0 22px 44px -10px rgba(15, 23, 42, 0.22), 0 8px 18px -6px rgba(79, 70, 229, 0.22);
+  --accent-indigo: #4f46e5;
+  --accent-indigo-soft: rgba(79, 70, 229, 0.12);
+  --accent-coral: #ea580c;
+  --accent-coral-soft: rgba(234, 88, 12, 0.12);
+  --accent-teal: #0d9488;
+  --accent-teal-soft: rgba(13, 148, 136, 0.12);
+}
+
+[data-theme="night"] {
+  --bg-canvas: #080d1a;
+  --bg-glow-a: rgba(99, 102, 241, 0.16);
+  --bg-glow-b: rgba(20, 184, 166, 0.12);
+  --bg-glow-c: rgba(251, 146, 60, 0.09);
+  --bg-header: rgba(13, 20, 38, 0.88);
+  --bg-column: #10182b;
+  --bg-column-over: #16223d;
+  --bg-card: #182338;
+  --bg-card-hover: #1d2a44;
+  --bg-input: #0f172a;
+  --border-subtle: #25334f;
+  --border-strong: #374b73;
+  --text-primary: #f8fafc;
+  --text-secondary: #cbd5e1;
+  --text-muted: #94a3b8;
+  --shadow-card: 0 2px 6px rgba(0, 0, 0, 0.35);
+  --shadow-card-hover: 0 12px 26px -6px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(129, 140, 248, 0.25);
+  --shadow-drag: 0 24px 48px -10px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(129, 140, 248, 0.45);
+  --accent-indigo: #818cf8;
+  --accent-indigo-soft: rgba(129, 140, 248, 0.18);
+  --accent-coral: #fb923c;
+  --accent-coral-soft: rgba(251, 146, 60, 0.18);
+  --accent-teal: #2dd4bf;
+  --accent-teal-soft: rgba(45, 212, 191, 0.18);
+}
+
+@theme inline {
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
+html,
+body {
+  min-height: 100%;
+}
+
+body {
+  font-family: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  transition: background-color 200ms ease, color 200ms ease;
+}
+
+.orisis-backdrop {
+  background-color: var(--bg-canvas);
+  background-image:
+    radial-gradient(circle at 12% 8%, var(--bg-glow-a), transparent 36%),
+    radial-gradient(circle at 88% 12%, var(--bg-glow-b), transparent 34%),
+    radial-gradient(circle at 52% 96%, var(--bg-glow-c), transparent 40%);
+  color: var(--text-primary);
+  transition: background-color 220ms ease, color 220ms ease;
+}
