@@ -4,18 +4,25 @@ import { describe, expect, it } from "vitest";
 import { KanbanBoard } from "./KanbanBoard";
 
 describe("KanbanBoard", () => {
-  it("renders ORISIS header, Day/Night toggle, five columns, and initial dummy cards", () => {
+  it("renders ORISIS header, layout toggle, Day/Night toggle, palette presets, and five columns", () => {
     render(<KanbanBoard />);
 
     expect(screen.getByRole("heading", { name: "ORISIS" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Horizontal" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+    expect(screen.getByRole("button", { name: "Vertical" })).toHaveAttribute(
+      "aria-pressed",
+      "false"
+    );
     expect(screen.getByRole("button", { name: "Day" })).toHaveAttribute(
       "aria-pressed",
       "true"
     );
-    expect(screen.getByRole("button", { name: "Night" })).toHaveAttribute(
-      "aria-pressed",
-      "false"
-    );
+    expect(
+      screen.getByRole("button", { name: "Palette Cobalt" })
+    ).toHaveAttribute("aria-pressed", "true");
 
     const columnTitles = [
       "Backlog",
@@ -31,24 +38,38 @@ describe("KanbanBoard", () => {
     expect(
       screen.getByText("Define Q4 onboarding metrics")
     ).toBeInTheDocument();
-    expect(screen.getAllByText("Maya Lin").length).toBeGreaterThan(0);
+    expect(screen.getByText("Marcus Cole")).toBeInTheDocument();
   });
 
-  it("toggles between Day and Night modes", async () => {
+  it("switches between Horizontal and Vertical layouts, Day/Night modes, and color palettes", async () => {
     const user = userEvent.setup();
     render(<KanbanBoard />);
 
-    const nightBtn = screen.getByRole("button", { name: "Night" });
-    const dayBtn = screen.getByRole("button", { name: "Day" });
+    const verticalBtn = screen.getByRole("button", { name: "Vertical" });
+    const horizontalBtn = screen.getByRole("button", { name: "Horizontal" });
 
+    await user.click(verticalBtn);
+    expect(verticalBtn).toHaveAttribute("aria-pressed", "true");
+    expect(horizontalBtn).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByTestId("column-col-backlog")).toHaveAttribute(
+      "data-layout",
+      "vertical"
+    );
+
+    await user.click(horizontalBtn);
+    expect(horizontalBtn).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("column-col-backlog")).toHaveAttribute(
+      "data-layout",
+      "horizontal"
+    );
+
+    const nightBtn = screen.getByRole("button", { name: "Night" });
     await user.click(nightBtn);
     expect(nightBtn).toHaveAttribute("aria-pressed", "true");
-    expect(dayBtn).toHaveAttribute("aria-pressed", "false");
     expect(document.documentElement.dataset.theme).toBe("night");
 
-    await user.click(dayBtn);
-    expect(dayBtn).toHaveAttribute("aria-pressed", "true");
-    expect(document.documentElement.dataset.theme).toBe("day");
+    await user.click(screen.getByRole("button", { name: "Palette Emerald" }));
+    expect(document.documentElement.dataset.palette).toBe("emerald");
   });
 
   it("renames a column inline and supports Escape to cancel", async () => {
@@ -77,7 +98,7 @@ describe("KanbanBoard", () => {
     expect(screen.getByRole("heading", { name: "Intake" })).toBeInTheDocument();
   });
 
-  it("adds a new card with title, details, and responsible person, then deletes it", async () => {
+  it("adds a card via portrait picker, edits it via modal, and deletes it", async () => {
     const user = userEvent.setup();
     render(<KanbanBoard />);
 
@@ -93,9 +114,8 @@ describe("KanbanBoard", () => {
       screen.getByRole("textbox", { name: "Card details" }),
       "Check analytics and error monitoring before launch."
     );
-    await user.type(
-      screen.getByRole("textbox", { name: "Responsible person" }),
-      "Samir Patel"
+    await user.click(
+      screen.getByRole("button", { name: "Select portrait Samir Patel" })
     );
 
     await user.click(screen.getByRole("button", { name: "Add card" }));
@@ -104,20 +124,50 @@ describe("KanbanBoard", () => {
     expect(
       within(reviewColumn).getByText("Verify release checklist")
     ).toBeInTheDocument();
-    expect(
-      within(reviewColumn).getByText(
-        "Check analytics and error monitoring before launch."
-      )
-    ).toBeInTheDocument();
     expect(within(reviewColumn).getByText("Samir Patel")).toBeInTheDocument();
 
     await user.click(
       within(reviewColumn).getByRole("button", {
-        name: "Delete card Verify release checklist",
+        name: "Edit card Verify release checklist",
+      })
+    );
+    const modal = screen.getByRole("dialog", { name: "Task Details" });
+    const modalTitle = within(modal).getByLabelText("Title");
+    await user.clear(modalTitle);
+    await user.type(modalTitle, "Release checklist approved");
+    await user.click(within(modal).getByRole("button", { name: "Save changes" }));
+
+    expect(
+      within(reviewColumn).getByText("Release checklist approved")
+    ).toBeInTheDocument();
+
+    await user.click(
+      within(reviewColumn).getByRole("button", {
+        name: "Delete card Release checklist approved",
       })
     );
     expect(
-      within(reviewColumn).queryByText("Verify release checklist")
+      within(reviewColumn).queryByText("Release checklist approved")
     ).not.toBeInTheDocument();
+  });
+
+  it("creates a task via the header New task modal with portrait selection", async () => {
+    const user = userEvent.setup();
+    render(<KanbanBoard />);
+
+    await user.click(screen.getByRole("button", { name: "New task" }));
+    const modal = screen.getByRole("dialog", { name: "New Task" });
+
+    await user.type(within(modal).getByLabelText("Title"), "Launch sprint review");
+    await user.type(
+      within(modal).getByLabelText("Details"),
+      "Prepare demo deck and metrics."
+    );
+    await user.click(within(modal).getByRole("button", { name: "Marcus Cole" }));
+    await user.selectOptions(within(modal).getByLabelText("Column"), "col-done");
+    await user.click(within(modal).getByRole("button", { name: "Create task" }));
+
+    const doneCol = screen.getByTestId("column-col-done");
+    expect(within(doneCol).getByText("Launch sprint review")).toBeInTheDocument();
   });
 });

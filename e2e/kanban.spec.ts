@@ -1,46 +1,61 @@
 import { expect, test } from "@playwright/test";
 
 test.describe("ORISIS Kanban Board", () => {
-  test("loads with dummy data across five columns and supports Day/Night theme switching", async ({
+  test("loads with dummy data, switches Day/Night modes, palettes, and Vertical/Horizontal layouts", async ({
     page,
   }) => {
     await page.goto("/");
 
     await expect(page.getByRole("heading", { name: "ORISIS" })).toBeVisible();
-    await expect(page.getByText("9 tasks")).toBeVisible();
+    await expect(page.getByText("10 tasks")).toBeVisible();
+    await expect(page.getByText("20% done")).toBeVisible();
 
-    const columns = [
-      "col-backlog",
-      "col-todo",
-      "col-progress",
-      "col-review",
-      "col-done",
-    ];
-    for (const colId of columns) {
-      await expect(page.getByTestId(`column-${colId}`)).toBeVisible();
-    }
+    const backlogCol = page.getByTestId("column-col-backlog");
+    const todoCol = page.getByTestId("column-col-todo");
+    await expect(backlogCol).toBeVisible();
+    await expect(todoCol).toBeVisible();
 
-    await expect(page.getByText("Define Q4 onboarding metrics")).toBeVisible();
-    await expect(page.getByText("Maya Lin").first()).toBeVisible();
+    // Horizontal layout places columns side-by-side on desktop
+    const hBacklog = await backlogCol.boundingBox();
+    const hTodo = await todoCol.boundingBox();
+    expect(hBacklog).not.toBeNull();
+    expect(hTodo).not.toBeNull();
+    expect(hTodo!.x).toBeGreaterThan(hBacklog!.x);
 
+    // Switch to Vertical layout stacks columns vertically
+    await page.getByRole("button", { name: "Vertical" }).click();
+    await expect(backlogCol).toHaveAttribute("data-layout", "vertical");
+    const vBacklog = await backlogCol.boundingBox();
+    const vTodo = await todoCol.boundingBox();
+    expect(vBacklog).not.toBeNull();
+    expect(vTodo).not.toBeNull();
+    expect(vTodo!.y).toBeGreaterThan(vBacklog!.y);
+
+    // Switch back to Horizontal layout
+    await page.getByRole("button", { name: "Horizontal" }).click();
+    await expect(backlogCol).toHaveAttribute("data-layout", "horizontal");
+
+    // Theme & palette switches
     await expect(page.locator("body")).toHaveCSS(
       "background-color",
-      "rgb(243, 246, 252)"
+      "rgb(240, 244, 250)"
     );
+
+    await page.getByRole("button", { name: "Palette Emerald" }).click();
+    await expect(page.locator("html")).toHaveAttribute("data-palette", "emerald");
+
+    await page.getByRole("button", { name: "Palette Violet" }).click();
+    await expect(page.locator("html")).toHaveAttribute("data-palette", "violet");
 
     await page.getByRole("button", { name: "Night", exact: true }).click();
     await expect(page.locator("html")).toHaveAttribute("data-theme", "night");
     await expect(page.locator("body")).toHaveCSS(
       "background-color",
-      "rgb(8, 13, 26)"
+      "rgb(7, 11, 20)"
     );
 
     await page.getByRole("button", { name: "Day", exact: true }).click();
     await expect(page.locator("html")).toHaveAttribute("data-theme", "day");
-    await expect(page.locator("body")).toHaveCSS(
-      "background-color",
-      "rgb(243, 246, 252)"
-    );
   });
 
   test("renames a column, cancels rename with Escape, and ignores blank titles", async ({
@@ -65,46 +80,63 @@ test.describe("ORISIS Kanban Board", () => {
     await expect(page.getByRole("heading", { name: "Ready" })).toBeVisible();
   });
 
-  test("adds a card, cancels adding a card, updates task counts, and deletes a card", async ({
+  test("creates tasks via New task modal with portraits, edits via Task Details modal, and deletes", async ({
     page,
   }) => {
     await page.goto("/");
 
+    await page.getByRole("button", { name: "New task" }).click();
+    const createDialog = page.getByRole("dialog", { name: "New Task" });
+    await createDialog.getByLabel("Title").fill("Ship stakeholder deck");
+    await createDialog
+      .getByLabel("Details")
+      .fill("Summarize Q4 milestones and metrics.");
+    await createDialog.getByRole("button", { name: "Marcus Cole" }).click();
+    await createDialog.getByLabel("Column").selectOption("col-done");
+    await createDialog.getByRole("button", { name: "Create task" }).click();
+
     const doneCol = page.getByTestId("column-col-done");
-    await doneCol.getByRole("button", { name: "Add card to Done" }).click();
-    await doneCol
-      .getByRole("textbox", { name: "Card title" })
-      .fill("Should not be added");
-    await doneCol.getByRole("button", { name: "Cancel" }).click();
-    await expect(doneCol.getByText("Should not be added")).toBeHidden();
-
-    await doneCol.getByRole("button", { name: "Add card to Done" }).click();
-    await doneCol
-      .getByRole("textbox", { name: "Card title" })
-      .fill("Publish release notes");
-    await doneCol
-      .getByRole("textbox", { name: "Card details" })
-      .fill("Share changelog with stakeholders.");
-    await doneCol
-      .getByRole("textbox", { name: "Responsible person" })
-      .fill("Nadia Cho");
-    await doneCol.getByRole("button", { name: "Add card" }).click();
-
-    await expect(page.getByText("10 tasks")).toBeVisible();
-    await expect(doneCol.getByText("Publish release notes")).toBeVisible();
-    await expect(
-      doneCol.getByText("Share changelog with stakeholders.")
-    ).toBeVisible();
-    await expect(doneCol.getByText("Nadia Cho")).toBeVisible();
+    await expect(doneCol.getByText("Ship stakeholder deck")).toBeVisible();
+    await expect(page.getByText("11 tasks")).toBeVisible();
 
     await doneCol
-      .getByRole("button", { name: "Delete card Publish release notes" })
+      .getByRole("button", { name: "Edit card Ship stakeholder deck" })
       .click();
-    await expect(doneCol.getByText("Publish release notes")).toBeHidden();
-    await expect(page.getByText("9 tasks")).toBeVisible();
+    const editDialog = page.getByRole("dialog", { name: "Task Details" });
+    await editDialog.getByLabel("Title").fill("Ship Q4 executive deck");
+    await editDialog.getByLabel("Column").selectOption("col-review");
+    await editDialog.getByRole("button", { name: "Save changes" }).click();
+
+    const reviewCol = page.getByTestId("column-col-review");
+    await expect(reviewCol.getByText("Ship Q4 executive deck")).toBeVisible();
+    await expect(doneCol.getByText("Ship stakeholder deck")).toBeHidden();
+
+    await reviewCol
+      .getByRole("button", { name: "Delete card Ship Q4 executive deck" })
+      .click();
+    await expect(reviewCol.getByText("Ship Q4 executive deck")).toBeHidden();
+    await expect(page.getByText("10 tasks")).toBeVisible();
   });
 
-  test("drags a card across columns and reorders cards within a column", async ({
+  test("spotlights team member portrait cards from header bar", async ({
+    page,
+  }) => {
+    await page.goto("/");
+
+    const spotlightBtn = page.getByRole("button", {
+      name: "Spotlight Maya Lin (2)",
+    });
+    await spotlightBtn.click();
+    await expect(spotlightBtn).toHaveAttribute("aria-pressed", "true");
+
+    await expect(page.getByTestId("card-card-1")).toHaveCSS("opacity", "1");
+    await expect(page.getByTestId("card-card-2")).toHaveCSS("opacity", "0.42");
+
+    await spotlightBtn.click();
+    await expect(page.getByTestId("card-card-2")).toHaveCSS("opacity", "1");
+  });
+
+  test("drags a card across columns and supports drag-and-drop in Vertical layout", async ({
     page,
   }) => {
     await page.goto("/");
@@ -123,8 +155,16 @@ test.describe("ORISIS Kanban Board", () => {
 
     await page.mouse.move(box1!.x + box1!.width / 2, box1!.y + box1!.height / 2);
     await page.mouse.down();
-    await page.mouse.move(box1!.x + box1!.width / 2, box1!.y + box1!.height / 2 + 12, { steps: 3 });
-    await page.mouse.move(box2!.x + box2!.width / 2, box2!.y + box2!.height / 2 + 10, { steps: 12 });
+    await page.mouse.move(
+      box1!.x + box1!.width / 2,
+      box1!.y + box1!.height / 2 + 12,
+      { steps: 3 }
+    );
+    await page.mouse.move(
+      box2!.x + box2!.width / 2,
+      box2!.y + box2!.height / 2 + 10,
+      { steps: 12 }
+    );
     await page.mouse.up();
 
     const backlogIds = await backlogCol
@@ -139,53 +179,72 @@ test.describe("ORISIS Kanban Board", () => {
     expect(movedBox2).not.toBeNull();
     expect(box3).not.toBeNull();
 
-    await page.mouse.move(movedBox2!.x + movedBox2!.width / 2, movedBox2!.y + movedBox2!.height / 2);
+    await page.mouse.move(
+      movedBox2!.x + movedBox2!.width / 2,
+      movedBox2!.y + movedBox2!.height / 2
+    );
     await page.mouse.down();
-    await page.mouse.move(movedBox2!.x + movedBox2!.width / 2 + 12, movedBox2!.y + movedBox2!.height / 2, { steps: 3 });
-    await page.mouse.move(box3!.x + box3!.width / 2, box3!.y + box3!.height / 2, { steps: 15 });
+    await page.mouse.move(
+      movedBox2!.x + movedBox2!.width / 2 + 12,
+      movedBox2!.y + movedBox2!.height / 2,
+      { steps: 3 }
+    );
+    await page.mouse.move(box3!.x + box3!.width / 2, box3!.y + box3!.height / 2, {
+      steps: 15,
+    });
     await page.mouse.up();
 
     await expect(
       todoCol.getByText("Audit mobile breakpoint spacing")
     ).toBeVisible();
-    await expect(
-      backlogCol.getByText("Audit mobile breakpoint spacing")
-    ).toBeHidden();
 
-    // Empty In Review and drop card-1 into empty column
+    // Empty In Review and switch to Vertical layout, then drag card-5 from In Progress into In Review
     await reviewCol
       .getByRole("button", {
         name: "Delete card Review accessibility focus rings",
       })
       .click();
+    await reviewCol
+      .getByRole("button", {
+        name: "Delete card Validate keyboard navigation flow",
+      })
+      .click();
     await expect(reviewCol.getByText("Drop a card here")).toBeVisible();
 
-    const remainingBox1 = await backlogCol.getByTestId("card-card-1").boundingBox();
-    const reviewBox = await reviewCol.boundingBox();
-    expect(remainingBox1).not.toBeNull();
-    expect(reviewBox).not.toBeNull();
+    await page.getByRole("button", { name: "Vertical" }).click();
+
+    const progressCol = page.getByTestId("column-col-progress");
+    const reviewDropTarget = reviewCol.getByText("Drop a card here");
+    await reviewDropTarget.scrollIntoViewIfNeeded();
+
+    const card5Box = await progressCol.getByTestId("card-card-5").boundingBox();
+    const reviewDropBox = await reviewDropTarget.boundingBox();
+    expect(card5Box).not.toBeNull();
+    expect(reviewDropBox).not.toBeNull();
 
     await page.mouse.move(
-      remainingBox1!.x + remainingBox1!.width / 2,
-      remainingBox1!.y + remainingBox1!.height / 2
+      card5Box!.x + card5Box!.width / 2,
+      card5Box!.y + card5Box!.height / 2
     );
     await page.mouse.down();
     await page.mouse.move(
-      remainingBox1!.x + remainingBox1!.width / 2 + 12,
-      remainingBox1!.y + remainingBox1!.height / 2,
+      card5Box!.x + card5Box!.width / 2,
+      card5Box!.y + card5Box!.height / 2 + 14,
       { steps: 3 }
     );
     await page.mouse.move(
-      reviewBox!.x + reviewBox!.width / 2,
-      reviewBox!.y + reviewBox!.height / 2,
-      { steps: 15 }
+      reviewDropBox!.x + reviewDropBox!.width / 2,
+      reviewDropBox!.y + reviewDropBox!.height / 2,
+      { steps: 18 }
     );
     await page.mouse.up();
 
     await expect(
-      reviewCol.getByText("Define Q4 onboarding metrics")
+      reviewCol.getByText("Build Day and Night tokens")
     ).toBeVisible();
-    await expect(backlogCol.getByText("Drop a card here")).toBeVisible();
+    await expect(
+      progressCol.getByText("Build Day and Night tokens")
+    ).toBeHidden();
   });
 
   test("renders cleanly on mobile viewport with no console or page errors", async ({

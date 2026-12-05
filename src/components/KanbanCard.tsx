@@ -2,13 +2,17 @@
 
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { GripVertical, Trash2 } from "lucide-react";
+import { GripVertical, Pencil, Trash2 } from "lucide-react";
 import { ACCENT_VARS } from "@/lib/accents";
-import { getAssigneeAccent, getInitials, type Card } from "@/lib/kanban";
+import { type AccentColor, type Card } from "@/lib/kanban";
+import { PortraitAvatar } from "./PortraitAvatar";
 
 interface KanbanCardProps {
   card: Card;
   columnId: string;
+  columnAccent: AccentColor;
+  dimmed?: boolean;
+  onEdit: (columnId: string, card: Card) => void;
   onDelete: (columnId: string, cardId: string) => void;
   isOverlay?: boolean;
 }
@@ -16,6 +20,9 @@ interface KanbanCardProps {
 export function KanbanCard({
   card,
   columnId,
+  columnAccent,
+  dimmed = false,
+  onEdit,
   onDelete,
   isOverlay = false,
 }: KanbanCardProps) {
@@ -32,14 +39,15 @@ export function KanbanCard({
     disabled: isOverlay,
   });
 
-  const assigneeAccent = ACCENT_VARS[getAssigneeAccent(card.assignee)];
+  const stripeAccent = ACCENT_VARS[columnAccent];
+
   const style: React.CSSProperties = {
     transform: CSS.Transform.toString(transform),
     transition,
     backgroundColor: "var(--bg-card)",
-    borderColor: isOverlay ? "var(--accent-indigo)" : "var(--border-subtle)",
+    borderColor: isOverlay ? "var(--accent-primary)" : "var(--border-subtle)",
     boxShadow: isOverlay ? "var(--shadow-drag)" : "var(--shadow-card)",
-    opacity: isDragging ? 0.35 : 1,
+    opacity: isDragging ? 0.35 : dimmed ? 0.42 : 1,
   };
 
   return (
@@ -47,23 +55,32 @@ export function KanbanCard({
       ref={setNodeRef}
       style={style}
       data-testid={`card-${card.id}`}
-      className={`group relative rounded-xl border p-3.5 transition-shadow ${
+      className={`group relative overflow-hidden rounded-xl border p-3.5 pl-4 transition-all duration-150 ${
         isOverlay
-          ? "rotate-1 cursor-grabbing"
-          : "hover:border-[var(--border-strong)] hover:shadow-[var(--shadow-card-hover)]"
+          ? "rotate-1 scale-[1.02] cursor-grabbing"
+          : "hover:-translate-y-0.5 hover:border-[var(--border-strong)] hover:bg-[var(--bg-card-hover)] hover:shadow-[var(--shadow-card-hover)]"
       }`}
     >
+      <span
+        className="absolute top-3 bottom-3 left-0 w-[3px] rounded-r-full"
+        style={{ backgroundColor: stripeAccent.color }}
+        aria-hidden="true"
+      />
+
       <div className="flex items-start justify-between gap-2">
         <div
           {...attributes}
           {...listeners}
+          onClick={() => {
+            if (!isOverlay) onEdit(columnId, card);
+          }}
           aria-label={`Drag card ${card.title}`}
-          className={`flex min-w-0 flex-1 items-start gap-1.5 rounded-md focus-visible:outline-2 focus-visible:outline-[var(--accent-indigo)] ${
+          className={`flex min-w-0 flex-1 items-start gap-1.5 rounded-md focus-visible:outline-2 focus-visible:outline-[var(--accent-primary)] ${
             isOverlay ? "cursor-grabbing" : "cursor-grab active:cursor-grabbing"
           }`}
         >
           <GripVertical
-            className="mt-0.5 h-3.5 w-3.5 shrink-0 opacity-35 transition-opacity group-hover:opacity-75"
+            className="mt-0.5 h-3.5 w-3.5 shrink-0 opacity-30 transition-opacity group-hover:opacity-80"
             style={{ color: "var(--text-muted)" }}
             aria-hidden="true"
           />
@@ -84,14 +101,24 @@ export function KanbanCard({
         </div>
 
         {!isOverlay && (
-          <button
-            type="button"
-            onClick={() => onDelete(columnId, card.id)}
-            aria-label={`Delete card ${card.title}`}
-            className="shrink-0 rounded-lg p-1 text-[var(--text-muted)] opacity-70 transition-colors hover:bg-[var(--accent-coral-soft)] hover:text-[var(--accent-coral)] hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-[var(--accent-indigo)]"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-          </button>
+          <div className="flex shrink-0 items-center gap-0.5">
+            <button
+              type="button"
+              onClick={() => onEdit(columnId, card)}
+              aria-label={`Edit card ${card.title}`}
+              className="rounded-lg p-1 text-[var(--text-muted)] opacity-0 transition-all group-hover:opacity-80 hover:bg-[var(--accent-primary-soft)] hover:text-[var(--accent-primary)] hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-[var(--accent-primary)]"
+            >
+              <Pencil className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onDelete(columnId, card.id)}
+              aria-label={`Delete card ${card.title}`}
+              className="rounded-lg p-1 text-[var(--text-muted)] opacity-70 transition-colors hover:bg-[var(--accent-secondary-soft)] hover:text-[var(--accent-secondary)] hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-[var(--accent-primary)]"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+            </button>
+          </div>
         )}
       </div>
 
@@ -99,16 +126,7 @@ export function KanbanCard({
         className="mt-3 flex items-center gap-2 border-t pt-2.5"
         style={{ borderColor: "var(--border-subtle)" }}
       >
-        <span
-          className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold"
-          style={{
-            backgroundColor: assigneeAccent.soft,
-            color: assigneeAccent.color,
-          }}
-          aria-hidden="true"
-        >
-          {getInitials(card.assignee)}
-        </span>
+        <PortraitAvatar name={card.assignee} size="md" />
         <span
           className="truncate text-xs font-medium"
           style={{ color: "var(--text-secondary)" }}

@@ -3,17 +3,20 @@ import {
   boardReducer,
   getAssigneeAccent,
   getInitials,
+  getTeamMembers,
   INITIAL_BOARD,
+  TEAM_ROSTER,
 } from "./kanban";
 
 describe("boardReducer", () => {
-  it("initializes with exactly five fixed columns and dummy cards", () => {
+  it("initializes with exactly five fixed columns, ten dummy cards, and eight team portraits", () => {
     expect(INITIAL_BOARD.columns).toHaveLength(5);
+    expect(TEAM_ROSTER).toHaveLength(8);
     const totalCards = INITIAL_BOARD.columns.reduce(
       (sum, col) => sum + col.cards.length,
       0
     );
-    expect(totalCards).toBeGreaterThanOrEqual(5);
+    expect(totalCards).toBe(10);
     for (const col of INITIAL_BOARD.columns) {
       for (const card of col.cards) {
         expect(card.title.length).toBeGreaterThan(0);
@@ -80,6 +83,42 @@ describe("boardReducer", () => {
     expect(todoCol?.cards.at(-1)?.assignee).toBe("Unassigned");
   });
 
+  it("updates card details and moves a card to another column when targetColumnId changes", () => {
+    const updatedInPlace = boardReducer(INITIAL_BOARD, {
+      type: "UPDATE_CARD",
+      columnId: "col-backlog",
+      cardId: "card-1",
+      title: "Define Q1 onboarding metrics",
+      details: "Updated activation milestones.",
+      assignee: "Elena Vance",
+    });
+    expect(updatedInPlace.columns[0].cards[0]).toEqual({
+      id: "card-1",
+      title: "Define Q1 onboarding metrics",
+      details: "Updated activation milestones.",
+      assignee: "Elena Vance",
+    });
+
+    const movedAndUpdated = boardReducer(updatedInPlace, {
+      type: "UPDATE_CARD",
+      columnId: "col-backlog",
+      cardId: "card-1",
+      targetColumnId: "col-done",
+      title: "Define Q1 onboarding metrics",
+      details: "Signed off by product.",
+      assignee: "Elena Vance",
+    });
+    expect(movedAndUpdated.columns[0].cards.map((c) => c.id)).toEqual([
+      "card-2",
+    ]);
+    expect(movedAndUpdated.columns[4].cards.at(-1)).toEqual({
+      id: "card-1",
+      title: "Define Q1 onboarding metrics",
+      details: "Signed off by product.",
+      assignee: "Elena Vance",
+    });
+  });
+
   it("deletes a card from a column", () => {
     const next = boardReducer(INITIAL_BOARD, {
       type: "DELETE_CARD",
@@ -112,10 +151,15 @@ describe("boardReducer", () => {
       "card-4",
     ]);
 
-    const emptied = boardReducer(INITIAL_BOARD, {
+    const remove7 = boardReducer(INITIAL_BOARD, {
       type: "DELETE_CARD",
       columnId: "col-review",
       cardId: "card-7",
+    });
+    const emptied = boardReducer(remove7, {
+      type: "DELETE_CARD",
+      columnId: "col-review",
+      cardId: "card-8",
     });
     const movedToEmptyCol = boardReducer(emptied, {
       type: "MOVE_CARD",
@@ -126,16 +170,25 @@ describe("boardReducer", () => {
   });
 });
 
-describe("assignee formatting helpers", () => {
+describe("assignee and team helpers", () => {
   it("builds crisp initials from names", () => {
     expect(getInitials("Maya Lin")).toBe("ML");
     expect(getInitials("Prince")).toBe("PR");
     expect(getInitials("  ")).toBe("?");
   });
 
-  it("maps assignees deterministically to the three accent colors", () => {
+  it("maps assignees deterministically to the three accent slots", () => {
     const accent = getAssigneeAccent("Maya Lin");
-    expect(["indigo", "coral", "teal"]).toContain(accent);
+    expect(["primary", "secondary", "tertiary"]).toContain(accent);
     expect(getAssigneeAccent("Maya Lin")).toBe(accent);
+  });
+
+  it("aggregates all eight team members and card counts across columns", () => {
+    const team = getTeamMembers(INITIAL_BOARD.columns);
+    expect(team).toHaveLength(8);
+    const maya = team.find((m) => m.name === "Maya Lin");
+    const marcus = team.find((m) => m.name === "Marcus Cole");
+    expect(maya?.count).toBe(2);
+    expect(marcus?.count).toBe(1);
   });
 });

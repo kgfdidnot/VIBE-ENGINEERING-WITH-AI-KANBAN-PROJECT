@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useReducer, useState } from "react";
+import { useEffect, useId, useMemo, useReducer, useRef, useState } from "react";
 import {
   DndContext,
   DragOverlay,
@@ -18,11 +18,17 @@ import {
 import { sortableKeyboardCoordinates } from "@dnd-kit/sortable";
 import {
   boardReducer,
+  getTeamMembers,
   INITIAL_BOARD,
+  TEAM_ROSTER,
+  type AccentColor,
+  type BoardLayout,
   type Card,
   type ThemeMode,
+  type ThemePalette,
 } from "@/lib/kanban";
 import { BoardHeader } from "./BoardHeader";
+import { CardModal } from "./CardModal";
 import { KanbanCard } from "./KanbanCard";
 import { KanbanColumn } from "./KanbanColumn";
 
@@ -38,20 +44,34 @@ const collisionDetection: CollisionDetection = (args) => {
   return closestCorners(args);
 };
 
+type ModalState =
+  | { mode: "create"; columnId: string }
+  | { mode: "edit"; columnId: string; card: Card }
+  | null;
+
 export function KanbanBoard() {
   const [board, dispatch] = useReducer(boardReducer, INITIAL_BOARD);
   const [theme, setTheme] = useState<ThemeMode>("day");
+  const [palette, setPalette] = useState<ThemePalette>("cobalt");
+  const [layout, setLayout] = useState<BoardLayout>("horizontal");
+  const [highlightedMember, setHighlightedMember] = useState<string | null>(
+    null
+  );
+  const [modal, setModal] = useState<ModalState>(null);
   const [activeDrag, setActiveDrag] = useState<{
     card: Card;
     columnId: string;
+    columnAccent: AccentColor;
   } | null>(null);
   const [overColumnId, setOverColumnId] = useState<string | null>(null);
+  const lastDragEndRef = useRef<number>(0);
   const dndId = useId();
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
+    document.documentElement.dataset.palette = palette;
     document.documentElement.classList.toggle("dark", theme === "night");
-  }, [theme]);
+  }, [theme, palette]);
 
   const sensors = useSensors(
     useSensor(PointerSensor, {
@@ -75,7 +95,7 @@ export function KanbanBoard() {
     for (const col of board.columns) {
       const card = col.cards.find((item) => item.id === activeId);
       if (card) {
-        setActiveDrag({ card, columnId: col.id });
+        setActiveDrag({ card, columnId: col.id, columnAccent: col.accent });
         setOverColumnId(col.id);
         return;
       }
@@ -93,6 +113,7 @@ export function KanbanBoard() {
 
   function handleDragEnd(event: DragEndEvent) {
     const { active, over } = event;
+    lastDragEndRef.current = Date.now();
     setActiveDrag(null);
     setOverColumnId(null);
     if (!over) return;
@@ -105,6 +126,7 @@ export function KanbanBoard() {
   }
 
   function handleDragCancel() {
+    lastDragEndRef.current = Date.now();
     setActiveDrag(null);
     setOverColumnId(null);
   }
@@ -113,19 +135,54 @@ export function KanbanBoard() {
     (sum, col) => sum + col.cards.length,
     0
   );
+  const doneCards = board.columns[board.columns.length - 1]?.cards.length ?? 0;
+  const teamMembers = useMemo(
+    () => getTeamMembers(board.columns),
+    [board.columns]
+  );
+  const selectableNames = useMemo(() => {
+    const merged = new Set(TEAM_ROSTER);
+    for (const member of teamMembers) {
+      if (member.name !== "Unassigned") merged.add(member.name);
+    }
+    return Array.from(merged);
+  }, [teamMembers]);
+
+  function handleOpenEditModal(columnId: string, card: Card) {
+    if (Date.now() - lastDragEndRef.current < 150) return;
+    setModal({ mode: "edit", columnId, card });
+  }
 
   return (
     <div
       data-theme={theme}
+      data-palette={palette}
+      data-layout={layout}
       className="orisis-backdrop flex min-h-screen flex-col"
     >
       <BoardHeader
         theme={theme}
+        palette={palette}
+        layout={layout}
         onThemeChange={setTheme}
+        onPaletteChange={setPalette}
+        onLayoutChange={setLayout}
         totalCards={totalCards}
+        doneCards={doneCards}
+        teamMembers={teamMembers}
+        highlightedMember={highlightedMember}
+        onToggleMember={(name) =>
+          setHighlightedMember((prev) => (prev === name ? null : name))
+        }
+        onNewTask={() =>
+          setModal({
+            mode: "create",
+            columnId: board.columns[0]?.id ?? "col-backlog",
+          })
+        }
       />
 
-      <main className="mx-auto flex w-full max-w-[1600px] flex-1 flex-col px-5 py-6 sm:px-8">
+      <main className="mx-auto flex w-full max-w-[1640px] flex-1 flex-col px-5 py-6 sm:px-8">
         <DndContext
           id={dndId}
           sensors={sensors}
@@ -135,16 +192,25 @@ export function KanbanBoard() {
           onDragEnd={handleDragEnd}
           onDragCancel={handleDragCancel}
         >
-          <div className="grid flex-1 grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+          <div
+            data-testid="board-columns"
+            className={
+              layout === "vertical"
+                ? "mx-auto flex w-full max-w-6xl flex-1 flex-col gap-4"
+                : "grid flex-1 grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5"
+            }
+          >
             {board.columns.map((column) => (
               <KanbanColumn
                 key={column.id}
                 column={column}
+                layout={layout}
                 isDropTarget={
                   activeDrag !== null &&
                   overColumnId === column.id &&
                   activeDrag.columnId !== column.id
                 }
+                highlightedMember={highlightedMember}
                 onRenameColumn={(columnId, title) =>
                   dispatch({ type: "RENAME_COLUMN", columnId, title })
                 }
@@ -157,6 +223,7 @@ export function KanbanBoard() {
                     assignee,
                   })
                 }
+                onEditCard={handleOpenEditModal}
                 onDeleteCard={(columnId, cardId) =>
                   dispatch({ type: "DELETE_CARD", columnId, cardId })
                 }
@@ -169,6 +236,8 @@ export function KanbanBoard() {
               <KanbanCard
                 card={activeDrag.card}
                 columnId={activeDrag.columnId}
+                columnAccent={activeDrag.columnAccent}
+                onEdit={() => {}}
                 onDelete={() => {}}
                 isOverlay
               />
@@ -176,6 +245,51 @@ export function KanbanBoard() {
           </DragOverlay>
         </DndContext>
       </main>
+
+      {modal && (
+        <CardModal
+          mode={modal.mode}
+          columns={board.columns}
+          initialColumnId={modal.columnId}
+          card={modal.mode === "edit" ? modal.card : undefined}
+          teamNames={selectableNames}
+          onClose={() => setModal(null)}
+          onSave={({ title, details, assignee, targetColumnId }) => {
+            if (modal.mode === "create") {
+              dispatch({
+                type: "ADD_CARD",
+                columnId: targetColumnId,
+                title,
+                details,
+                assignee,
+              });
+            } else {
+              dispatch({
+                type: "UPDATE_CARD",
+                columnId: modal.columnId,
+                cardId: modal.card.id,
+                targetColumnId,
+                title,
+                details,
+                assignee,
+              });
+            }
+            setModal(null);
+          }}
+          onDelete={
+            modal.mode === "edit"
+              ? () => {
+                  dispatch({
+                    type: "DELETE_CARD",
+                    columnId: modal.columnId,
+                    cardId: modal.card.id,
+                  });
+                  setModal(null);
+                }
+              : undefined
+          }
+        />
+      )}
     </div>
   );
 }

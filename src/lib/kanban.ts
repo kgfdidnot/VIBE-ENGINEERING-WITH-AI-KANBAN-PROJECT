@@ -1,6 +1,31 @@
-export type AccentColor = "indigo" | "coral" | "teal";
+export type AccentColor = "primary" | "secondary" | "tertiary";
 
 export type ThemeMode = "day" | "night";
+
+export type ThemePalette = "cobalt" | "emerald" | "violet";
+
+export type BoardLayout = "horizontal" | "vertical";
+
+export const TEAM_ROSTER: string[] = [
+  "Maya Lin",
+  "Devon Brooks",
+  "Priya Nair",
+  "Lucas Meyer",
+  "Elena Vance",
+  "Samir Patel",
+  "Nadia Cho",
+  "Marcus Cole",
+];
+
+export const THEME_PALETTES: {
+  id: ThemePalette;
+  label: string;
+  swatch: string;
+}[] = [
+  { id: "cobalt", label: "Cobalt", swatch: "#4338ca" },
+  { id: "emerald", label: "Emerald", swatch: "#059669" },
+  { id: "violet", label: "Violet", swatch: "#7c3aed" },
+];
 
 export interface Card {
   id: string;
@@ -30,6 +55,15 @@ export type BoardAction =
       assignee: string;
       id?: string;
     }
+  | {
+      type: "UPDATE_CARD";
+      columnId: string;
+      cardId: string;
+      targetColumnId?: string;
+      title: string;
+      details: string;
+      assignee: string;
+    }
   | { type: "DELETE_CARD"; columnId: string; cardId: string }
   | { type: "MOVE_CARD"; activeId: string; overId: string };
 
@@ -38,7 +72,7 @@ export const INITIAL_BOARD: BoardState = {
     {
       id: "col-backlog",
       title: "Backlog",
-      accent: "indigo",
+      accent: "primary",
       cards: [
         {
           id: "card-1",
@@ -57,7 +91,7 @@ export const INITIAL_BOARD: BoardState = {
     {
       id: "col-todo",
       title: "To Do",
-      accent: "coral",
+      accent: "secondary",
       cards: [
         {
           id: "card-3",
@@ -76,48 +110,54 @@ export const INITIAL_BOARD: BoardState = {
     {
       id: "col-progress",
       title: "In Progress",
-      accent: "teal",
+      accent: "tertiary",
       cards: [
         {
           id: "card-5",
           title: "Build Day and Night tokens",
-          details: "Calibrate contrast ratios for indigo, coral, and teal accents.",
+          details: "Calibrate contrast ratios across primary, coral, and teal accents.",
           assignee: "Elena Vance",
         },
         {
           id: "card-6",
           title: "Implement drag overlay physics",
           details: "Smooth card elevation and drop transitions across columns.",
-          assignee: "Maya Lin",
+          assignee: "Samir Patel",
         },
       ],
     },
     {
       id: "col-review",
       title: "In Review",
-      accent: "indigo",
+      accent: "primary",
       cards: [
         {
           id: "card-7",
           title: "Review accessibility focus rings",
           details: "Ensure keyboard drag-and-drop and form controls meet WCAG AA.",
-          assignee: "Devon Brooks",
+          assignee: "Nadia Cho",
+        },
+        {
+          id: "card-8",
+          title: "Validate keyboard navigation flow",
+          details: "Confirm tab order across board controls and modal dialogs.",
+          assignee: "Maya Lin",
         },
       ],
     },
     {
       id: "col-done",
       title: "Done",
-      accent: "teal",
+      accent: "tertiary",
       cards: [
         {
-          id: "card-8",
+          id: "card-9",
           title: "Establish component tokens",
           details: "Document surface elevations, border radii, and type scale.",
-          assignee: "Priya Nair",
+          assignee: "Marcus Cole",
         },
         {
-          id: "card-9",
+          id: "card-10",
           title: "Finalize sprint kickoff roster",
           details: "Confirm owners across design, frontend, and QA streams.",
           assignee: "Lucas Meyer",
@@ -187,6 +227,52 @@ export function boardReducer(
       };
     }
 
+    case "UPDATE_CARD": {
+      const title = action.title.trim();
+      if (!title) return state;
+
+      const details = action.details.trim();
+      const assignee = action.assignee.trim() || "Unassigned";
+      const destinationId = action.targetColumnId ?? action.columnId;
+
+      if (destinationId === action.columnId) {
+        return {
+          columns: state.columns.map((col) =>
+            col.id === action.columnId
+              ? {
+                  ...col,
+                  cards: col.cards.map((card) =>
+                    card.id === action.cardId
+                      ? { ...card, title, details, assignee }
+                      : card
+                  ),
+                }
+              : col
+          ),
+        };
+      }
+
+      const sourceCol = state.columns.find((col) => col.id === action.columnId);
+      const existing = sourceCol?.cards.find((c) => c.id === action.cardId);
+      if (!existing) return state;
+
+      const updatedCard: Card = { ...existing, title, details, assignee };
+      return {
+        columns: state.columns.map((col) => {
+          if (col.id === action.columnId) {
+            return {
+              ...col,
+              cards: col.cards.filter((c) => c.id !== action.cardId),
+            };
+          }
+          if (col.id === destinationId) {
+            return { ...col, cards: [...col.cards, updatedCard] };
+          }
+          return col;
+        }),
+      };
+    }
+
     case "DELETE_CARD": {
       return {
         columns: state.columns.map((col) =>
@@ -244,10 +330,26 @@ export function getInitials(name: string): string {
 }
 
 export function getAssigneeAccent(name: string): AccentColor {
-  const accents: AccentColor[] = ["indigo", "coral", "teal"];
+  const accents: AccentColor[] = ["primary", "secondary", "tertiary"];
   let hash = 0;
   for (let i = 0; i < name.length; i++) {
     hash = (hash * 31 + name.charCodeAt(i)) >>> 0;
   }
   return accents[hash % accents.length];
+}
+
+export function getTeamMembers(
+  columns: Column[]
+): { name: string; count: number; accent: AccentColor }[] {
+  const counts = new Map<string, number>();
+  for (const col of columns) {
+    for (const card of col.cards) {
+      counts.set(card.assignee, (counts.get(card.assignee) ?? 0) + 1);
+    }
+  }
+  return Array.from(counts.entries()).map(([name, count]) => ({
+    name,
+    count,
+    accent: getAssigneeAccent(name),
+  }));
 }

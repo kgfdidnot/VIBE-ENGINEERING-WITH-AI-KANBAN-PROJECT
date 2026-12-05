@@ -2,18 +2,21 @@ import type { AccentColor } from "./kanban";
 
 export const ACCENT_VARS: Record<
   AccentColor,
-  { color: string; soft: string }
+  { color: string; soft: string; ring: string }
 > = {
-  indigo: {
-    color: "var(--accent-indigo)",
-    soft: "var(--accent-indigo-soft)",
+  primary: {
+    color: "var(--accent-primary)",
+    soft: "var(--accent-primary-soft)",
+    ring: "var(--accent-primary-ring)",
   },
-  coral: {
-    color: "var(--accent-coral)",
-    soft: "var(--accent-coral-soft)",
+  secondary: {
+    color: "var(--accent-secondary)",
+    soft: "var(--accent-secondary-soft)",
+    ring: "var(--accent-secondary-ring)",
   },
-  teal: {
-    color: "var(--accent-teal)",
-    soft: "var(--accent-teal-soft)",
+  tertiary: {
+    color: "var(--accent-tertiary)",
+    soft: "var(--accent-tertiary-soft)",
+    ring: "var(--accent-tertiary-ring)",
   },
 };
