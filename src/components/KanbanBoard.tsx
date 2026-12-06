@@ -31,6 +31,9 @@ import { BoardHeader } from "./BoardHeader";
 import { CardModal } from "./CardModal";
 import { KanbanCard } from "./KanbanCard";
 import { KanbanColumn } from "./KanbanColumn";
+import { supabase } from "@/lib/supabase";
+
+interface KanbanBoardProps { userId?: string; onSignOut?: () => void }
 
 const collisionDetection: CollisionDetection = (args) => {
   const pointerCollisions = pointerWithin(args);
@@ -49,8 +52,10 @@ type ModalState =
   | { mode: "edit"; columnId: string; card: Card }
   | null;
 
-export function KanbanBoard() {
+export function KanbanBoard({ userId, onSignOut }: KanbanBoardProps) {
   const [board, dispatch] = useReducer(boardReducer, INITIAL_BOARD);
+  const [boardReady, setBoardReady] = useState(!userId);
+  const [saveError, setSaveError] = useState("");
   const [theme, setTheme] = useState<ThemeMode>("day");
   const [palette, setPalette] = useState<ThemePalette>("cobalt");
   const [layout, setLayout] = useState<BoardLayout>("horizontal");
@@ -66,6 +71,31 @@ export function KanbanBoard() {
   const [overColumnId, setOverColumnId] = useState<string | null>(null);
   const lastDragEndRef = useRef<number>(0);
   const dndId = useId();
+
+  useEffect(() => {
+    const client = supabase;
+    if (!userId || !client) return;
+    let active = true;
+    void (async () => {
+      const { data, error } = await client.from("user_boards").select("board").eq("owner_id", userId).maybeSingle();
+      if (!active) return;
+      if (error) setSaveError(`Could not load board: ${error.message}`);
+      else if (data?.board) dispatch({ type: "REPLACE_BOARD", board: data.board as typeof INITIAL_BOARD });
+      setBoardReady(true);
+    })();
+    return () => { active = false; };
+  }, [userId]);
+
+  useEffect(() => {
+    const client = supabase;
+    if (!userId || !client || !boardReady) return;
+    const timer = window.setTimeout(() => {
+      void client.from("user_boards").upsert({ owner_id: userId, board, updated_at: new Date().toISOString() }).then(({ error }) => {
+        setSaveError(error ? `Could not save board: ${error.message}` : "");
+      });
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [board, boardReady, userId]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -148,6 +178,8 @@ export function KanbanBoard() {
     return Array.from(merged);
   }, [teamMembers]);
 
+  if (!boardReady) return <div className="p-10 text-center">Loading your board…</div>;
+
   function handleOpenEditModal(columnId: string, card: Card) {
     if (Date.now() - lastDragEndRef.current < 150) return;
     setModal({ mode: "edit", columnId, card });
@@ -161,6 +193,7 @@ export function KanbanBoard() {
       className="orisis-backdrop flex min-h-screen flex-col"
     >
       <BoardHeader
+        onSignOut={onSignOut}
         theme={theme}
         palette={palette}
         layout={layout}
@@ -183,6 +216,7 @@ export function KanbanBoard() {
       />
 
       <main className="mx-auto flex w-full max-w-[1640px] flex-1 flex-col px-5 py-6 sm:px-8">
+        {saveError && <p role="status" className="mb-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">{saveError}</p>}
         <DndContext
           id={dndId}
           sensors={sensors}

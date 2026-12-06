@@ -30,6 +30,7 @@ interface BoardHeaderProps {
   highlightedMember: string | null;
   onToggleMember: (name: string) => void;
   onNewTask: () => void;
+  onSignOut?: () => void;
 }
 
 export function BoardHeader({
@@ -45,6 +46,7 @@ export function BoardHeader({
   highlightedMember,
   onToggleMember,
   onNewTask,
+  onSignOut,
 }: BoardHeaderProps) {
   const completionPct =
     totalCards === 0 ? 0 : Math.round((doneCards / totalCards) * 100);
@@ -130,6 +132,7 @@ export function BoardHeader({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
+          {onSignOut && <button type="button" onClick={onSignOut} className="rounded-lg border px-3 py-2 text-xs font-semibold" style={{ borderColor: "var(--border-subtle)", color: "var(--text-secondary)" }}>Sign out</button>}
           {teamMembers.length > 0 && (
             <div
               role="group"

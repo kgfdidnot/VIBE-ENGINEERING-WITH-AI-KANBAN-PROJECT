@@ -46,6 +46,7 @@ export interface BoardState {
 }
 
 export type BoardAction =
+  | { type: "REPLACE_BOARD"; board: BoardState }
   | { type: "RENAME_COLUMN"; columnId: string; title: string }
   | {
       type: "ADD_CARD";
@@ -194,6 +195,8 @@ export function boardReducer(
   action: BoardAction
 ): BoardState {
   switch (action.type) {
+    case "REPLACE_BOARD":
+      return action.board;
     case "RENAME_COLUMN": {
       const nextTitle = action.title.trim();
       if (!nextTitle) return state;

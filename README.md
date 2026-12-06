@@ -34,3 +34,8 @@ You can check out [the Next.js GitHub repository](https://github.com/vercel/next
 The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
 
 Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+# Supabase setup
+
+The app uses Supabase Auth with email and password. Each account gets its own board. Copy `.env.example` to `.env.local` and set your Supabase project URL and publishable key. Never put a database password or service-role key in frontend environment variables.
+
+In the Supabase dashboard, open **SQL Editor**, run [`supabase/schema.sql`](supabase/schema.sql), and enable email sign-ups under **Authentication**. Start the app with `npm run dev`. New accounts begin with sample cards; edits are saved to that user's board.
