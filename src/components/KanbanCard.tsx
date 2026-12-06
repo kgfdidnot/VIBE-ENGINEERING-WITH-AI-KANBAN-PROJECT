@@ -97,6 +97,10 @@ export function KanbanCard({
                 {card.details}
               </p>
             )}
+            {(card.priority || card.labels?.length) && <div className="mt-2 flex flex-wrap items-center gap-1.5">
+              {card.priority && <span className={`priority-chip priority-${card.priority.toLowerCase()}`}>{card.priority}</span>}
+              {card.labels?.map((label) => <span className="task-label-chip" key={label}>{label}</span>)}
+            </div>}
           </div>
         </div>
 
@@ -133,6 +137,7 @@ export function KanbanCard({
         >
           {card.assignee}
         </span>
+        {card.dueDate && <time className="task-due-date" dateTime={card.dueDate}>{new Date(`${card.dueDate}T12:00:00`).toLocaleDateString()}</time>}
       </div>
     </article>
   );

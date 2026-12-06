@@ -9,9 +9,9 @@ import {
 } from "./kanban";
 
 describe("boardReducer", () => {
-  it("initializes with exactly five fixed columns, ten dummy cards, and eight team portraits", () => {
+  it("initializes with five columns and ten unassigned sample cards", () => {
     expect(INITIAL_BOARD.columns).toHaveLength(5);
-    expect(TEAM_ROSTER).toHaveLength(8);
+    expect(TEAM_ROSTER).toHaveLength(0);
     const totalCards = INITIAL_BOARD.columns.reduce(
       (sum, col) => sum + col.cards.length,
       0
@@ -67,7 +67,7 @@ describe("boardReducer", () => {
       columnId: "col-todo",
       title: "   ",
       details: "No title",
-      assignee: "Maya Lin",
+      assignee: "Ari Chen",
     });
     expect(ignored).toBe(INITIAL_BOARD);
 
@@ -172,23 +172,19 @@ describe("boardReducer", () => {
 
 describe("assignee and team helpers", () => {
   it("builds crisp initials from names", () => {
-    expect(getInitials("Maya Lin")).toBe("ML");
+    expect(getInitials("Ari Chen")).toBe("AC");
     expect(getInitials("Prince")).toBe("PR");
     expect(getInitials("  ")).toBe("?");
   });
 
   it("maps assignees deterministically to the three accent slots", () => {
-    const accent = getAssigneeAccent("Maya Lin");
+    const accent = getAssigneeAccent("Ari Chen");
     expect(["primary", "secondary", "tertiary"]).toContain(accent);
-    expect(getAssigneeAccent("Maya Lin")).toBe(accent);
+    expect(getAssigneeAccent("Ari Chen")).toBe(accent);
   });
 
-  it("aggregates all eight team members and card counts across columns", () => {
+  it("aggregates only actual assignees from cards", () => {
     const team = getTeamMembers(INITIAL_BOARD.columns);
-    expect(team).toHaveLength(8);
-    const maya = team.find((m) => m.name === "Maya Lin");
-    const marcus = team.find((m) => m.name === "Marcus Cole");
-    expect(maya?.count).toBe(2);
-    expect(marcus?.count).toBe(1);
+    expect(team).toEqual([{ name: "Unassigned", count: 10, accent: getAssigneeAccent("Unassigned") }]);
   });
 });

@@ -2,328 +2,324 @@
 
 import { useEffect, useId, useMemo, useReducer, useRef, useState } from "react";
 import {
-  DndContext,
-  DragOverlay,
-  KeyboardSensor,
-  PointerSensor,
-  closestCorners,
-  pointerWithin,
-  useSensor,
-  useSensors,
-  type CollisionDetection,
-  type DragEndEvent,
-  type DragOverEvent,
-  type DragStartEvent,
+  DndContext, DragOverlay, KeyboardSensor, PointerSensor, closestCorners,
+  pointerWithin, useSensor, useSensors, type CollisionDetection,
+  type DragEndEvent, type DragOverEvent, type DragStartEvent,
 } from "@dnd-kit/core";
 import { sortableKeyboardCoordinates } from "@dnd-kit/sortable";
 import {
-  boardReducer,
-  getTeamMembers,
-  INITIAL_BOARD,
-  TEAM_ROSTER,
-  type AccentColor,
-  type BoardLayout,
-  type Card,
-  type ThemeMode,
-  type ThemePalette,
+  Activity, CalendarDays, Check, FolderKanban, ListTodo, Plus, X, Mail,
+} from "lucide-react";
+import {
+  boardReducer, getTeamMembers, INITIAL_BOARD, createCardId,
+  type AccentColor, type BoardLayout, type BoardState, type Card, type Project,
 } from "@/lib/kanban";
-import { BoardHeader } from "./BoardHeader";
+import { supabase } from "@/lib/supabase";
 import { CardModal } from "./CardModal";
 import { KanbanCard } from "./KanbanCard";
 import { KanbanColumn } from "./KanbanColumn";
-import { supabase } from "@/lib/supabase";
+import { WorkspaceChrome, type WorkspaceOption, type WorkspacePage, type ThemeMode } from "./WorkspaceChrome";
+import { PortraitAvatar } from "./PortraitAvatar";
 
-interface KanbanBoardProps { userId?: string; onSignOut?: () => void }
+interface KanbanBoardProps {
+  userId?: string;
+  boardOwnerId?: string;
+  workspaceId?: string;
+  workspaces?: WorkspaceOption[];
+  onWorkspaceChange?: (workspaceId: string) => void;
+  userEmail?: string;
+  userName?: string;
+  onSignOut?: () => void;
+}
+type ModalState = { mode: "create"; columnId: string } | { mode: "edit"; columnId: string; card: Card } | null;
+type ProjectForm = { id?: string; name: string; description: string; status: Project["status"]; startDate: string; deadline: string };
+type ActivityEvent = { id: string; summary: string; at: string };
+interface WorkspaceMember { user_id: string; role: string; joined_at: string; profiles: { email: string; full_name: string } }
+interface WorkspaceInvite { id: string; invited_email: string; role: string; created_at: string }
+const OLD_SAMPLE_ASSIGNEES = new Set(["Maya Lin", "Devon Brooks", "Priya Nair", "Lucas Meyer", "Elena Vance", "Samir Patel", "Nadia Cho", "Marcus Cole"]);
 
 const collisionDetection: CollisionDetection = (args) => {
-  const pointerCollisions = pointerWithin(args);
-  if (pointerCollisions.length > 0) {
-    const cardCollision = pointerCollisions.find((entry) => {
-      const container = args.droppableContainers.find((c) => c.id === entry.id);
-      return container?.data.current?.type === "card";
-    });
-    return cardCollision ? [cardCollision] : [pointerCollisions[0]];
+  const hits = pointerWithin(args);
+  if (hits.length) {
+    const cardHit = hits.find((hit) => args.droppableContainers.find((item) => item.id === hit.id)?.data.current?.type === "card");
+    return cardHit ? [cardHit] : [hits[0]];
   }
   return closestCorners(args);
 };
 
-type ModalState =
-  | { mode: "create"; columnId: string }
-  | { mode: "edit"; columnId: string; card: Card }
-  | null;
-
-export function KanbanBoard({ userId, onSignOut }: KanbanBoardProps) {
+export function KanbanBoard({ userId, boardOwnerId = userId, workspaceId = "", workspaces = [], onWorkspaceChange = () => {}, userEmail = "", userName = "", onSignOut = () => {} }: KanbanBoardProps) {
   const [board, dispatch] = useReducer(boardReducer, INITIAL_BOARD);
-  const [boardReady, setBoardReady] = useState(!userId);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [activities, setActivities] = useState<ActivityEvent[]>([]);
+  const [workspaceMembers, setWorkspaceMembers] = useState<WorkspaceMember[]>([]);
+  const [workspaceInvites, setWorkspaceInvites] = useState<WorkspaceInvite[]>([]);
+  const [teamReady, setTeamReady] = useState(false);
+  const [inviteEmail, setInviteEmail] = useState("");
+  const [inviteRole, setInviteRole] = useState<"admin" | "member">("member");
+  const [inviteMessage, setInviteMessage] = useState("");
+  const [teamError, setTeamError] = useState("");
+  const [boardReady, setBoardReady] = useState(!boardOwnerId);
   const [saveError, setSaveError] = useState("");
-  const [theme, setTheme] = useState<ThemeMode>("day");
-  const [palette, setPalette] = useState<ThemePalette>("cobalt");
+  const [theme, setTheme] = useState<ThemeMode>("night");
   const [layout, setLayout] = useState<BoardLayout>("horizontal");
-  const [highlightedMember, setHighlightedMember] = useState<string | null>(
-    null
-  );
+  const [page, setPage] = useState<WorkspacePage>("Overview");
+  const [search, setSearch] = useState("");
   const [modal, setModal] = useState<ModalState>(null);
-  const [activeDrag, setActiveDrag] = useState<{
-    card: Card;
-    columnId: string;
-    columnAccent: AccentColor;
-  } | null>(null);
+  const [projectForm, setProjectForm] = useState<ProjectForm | null>(null);
+  const [activeDrag, setActiveDrag] = useState<{ card: Card; columnId: string; accent: AccentColor } | null>(null);
   const [overColumnId, setOverColumnId] = useState<string | null>(null);
-  const lastDragEndRef = useRef<number>(0);
+  const lastDragEndRef = useRef(0);
   const dndId = useId();
+  const members = useMemo(() => getTeamMembers(board.columns), [board.columns]);
+  const allCards = useMemo(() => board.columns.flatMap((column) => column.cards.map((card) => ({ ...card, columnId: column.id, columnTitle: column.title }))), [board.columns]);
+  const totalTasks = allCards.length;
+  const doneTasks = board.columns.at(-1)?.cards.length ?? 0;
+  const completion = totalTasks ? Math.round((doneTasks / totalTasks) * 100) : 0;
+  const visibleBoard = useMemo<BoardState>(() => ({
+    columns: board.columns.map((column) => ({ ...column, cards: column.cards.filter((card) => `${card.title} ${card.details} ${card.assignee}`.toLowerCase().includes(search.trim().toLowerCase())) })),
+  }), [board.columns, search]);
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
+  );
 
   useEffect(() => {
     const client = supabase;
-    if (!userId || !client) return;
+    if (!boardOwnerId || !client) return;
     let active = true;
     void (async () => {
-      const { data, error } = await client.from("user_boards").select("board").eq("owner_id", userId).maybeSingle();
+      const { data, error } = await client.from("user_boards").select("board").eq("owner_id", boardOwnerId).maybeSingle();
       if (!active) return;
-      if (error) setSaveError(`Could not load board: ${error.message}`);
-      else if (data?.board) dispatch({ type: "REPLACE_BOARD", board: data.board as typeof INITIAL_BOARD });
+      if (error) setSaveError(`Could not load your board: ${error.message}`);
+      else if (data?.board) {
+        const saved = data.board as BoardState & { projects?: Project[]; activities?: ActivityEvent[] };
+        const columns = saved.columns.map((column) => ({ ...column, cards: column.cards.map((card) => OLD_SAMPLE_ASSIGNEES.has(card.assignee) ? { ...card, assignee: "Unassigned" } : card) }));
+        dispatch({ type: "REPLACE_BOARD", board: { columns } });
+        setProjects(Array.isArray(saved.projects) ? saved.projects : []);
+        setActivities(Array.isArray(saved.activities) ? saved.activities : []);
+      }
       setBoardReady(true);
     })();
     return () => { active = false; };
-  }, [userId]);
+  }, [boardOwnerId]);
 
   useEffect(() => {
     const client = supabase;
-    if (!userId || !client || !boardReady) return;
+    if (!boardOwnerId || !client || !boardReady) return;
     const timer = window.setTimeout(() => {
-      void client.from("user_boards").upsert({ owner_id: userId, board, updated_at: new Date().toISOString() }).then(({ error }) => {
-        setSaveError(error ? `Could not save board: ${error.message}` : "");
+      void client.from("user_boards").upsert({ owner_id: boardOwnerId, board: { ...board, projects, activities }, updated_at: new Date().toISOString() }).then(({ error }) => {
+        setSaveError(error ? `Could not save changes: ${error.message}` : "");
       });
     }, 350);
     return () => window.clearTimeout(timer);
-  }, [board, boardReady, userId]);
+  }, [board, projects, activities, boardReady, boardOwnerId]);
+
+  useEffect(() => {
+    const client = supabase;
+    if (page !== "Team" || !workspaceId || !client) return;
+    let active = true;
+    void (async () => {
+      const { data: memberRows, error: memberError } = await client.from("workspace_members")
+        .select("user_id, role, joined_at, profiles!inner(email, full_name)")
+        .eq("workspace_id", workspaceId);
+      if (!active) return;
+      if (memberError) setTeamError(memberError.message);
+      else setWorkspaceMembers((memberRows ?? []) as unknown as WorkspaceMember[]);
+      const myRole = workspaces.find((workspace) => workspace.id === workspaceId)?.role;
+      if (myRole === "owner" || myRole === "admin") {
+        const { data: invites, error: inviteError } = await client.from("workspace_invites")
+          .select("id, invited_email, role, created_at")
+          .eq("workspace_id", workspaceId).eq("status", "pending")
+          .order("created_at", { ascending: false });
+        if (!active) return;
+        if (inviteError) setTeamError(inviteError.message);
+        else setWorkspaceInvites((invites ?? []) as WorkspaceInvite[]);
+      } else setWorkspaceInvites([]);
+      setTeamReady(true);
+    })();
+    return () => { active = false; };
+  }, [page, workspaceId, workspaces]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
-    document.documentElement.dataset.palette = palette;
     document.documentElement.classList.toggle("dark", theme === "night");
-  }, [theme, palette]);
+    window.localStorage.setItem("orisis-theme", theme);
+  }, [theme]);
 
-  const sensors = useSensors(
-    useSensor(PointerSensor, {
-      activationConstraint: { distance: 6 },
-    }),
-    useSensor(KeyboardSensor, {
-      coordinateGetter: sortableKeyboardCoordinates,
-    })
-  );
-
-  function findColumnIdForTarget(targetId: string): string | null {
-    for (const col of board.columns) {
-      if (col.id === targetId) return col.id;
-      if (col.cards.some((card) => card.id === targetId)) return col.id;
-    }
-    return null;
+  function columnForCard(cardId: string) {
+    return board.columns.find((column) => column.cards.some((card) => card.id === cardId))?.id ?? null;
   }
-
   function handleDragStart(event: DragStartEvent) {
-    const activeId = String(event.active.id);
-    for (const col of board.columns) {
-      const card = col.cards.find((item) => item.id === activeId);
-      if (card) {
-        setActiveDrag({ card, columnId: col.id, columnAccent: col.accent });
-        setOverColumnId(col.id);
-        return;
-      }
+    const id = String(event.active.id);
+    for (const column of board.columns) {
+      const card = column.cards.find((item) => item.id === id);
+      if (card) { setActiveDrag({ card, columnId: column.id, accent: column.accent }); setOverColumnId(column.id); break; }
     }
   }
-
   function handleDragOver(event: DragOverEvent) {
-    const nextOverColumn = event.over
-      ? findColumnIdForTarget(String(event.over.id))
-      : null;
-    if (nextOverColumn !== overColumnId) {
-      setOverColumnId(nextOverColumn);
-    }
+    if (!event.over) return;
+    const targetId = String(event.over.id);
+    const next = board.columns.find((column) => column.id === targetId)?.id ?? columnForCard(targetId);
+    setOverColumnId(next);
   }
-
   function handleDragEnd(event: DragEndEvent) {
-    const { active, over } = event;
     lastDragEndRef.current = Date.now();
     setActiveDrag(null);
     setOverColumnId(null);
-    if (!over) return;
-
-    const activeId = String(active.id);
-    const overId = String(over.id);
-    if (activeId === overId) return;
-
-    dispatch({ type: "MOVE_CARD", activeId, overId });
-  }
-
-  function handleDragCancel() {
-    lastDragEndRef.current = Date.now();
-    setActiveDrag(null);
-    setOverColumnId(null);
-  }
-
-  const totalCards = board.columns.reduce(
-    (sum, col) => sum + col.cards.length,
-    0
-  );
-  const doneCards = board.columns[board.columns.length - 1]?.cards.length ?? 0;
-  const teamMembers = useMemo(
-    () => getTeamMembers(board.columns),
-    [board.columns]
-  );
-  const selectableNames = useMemo(() => {
-    const merged = new Set(TEAM_ROSTER);
-    for (const member of teamMembers) {
-      if (member.name !== "Unassigned") merged.add(member.name);
+    const cardId = String(event.active.id);
+    const overId = event.over ? String(event.over.id) : "";
+    if (event.over && cardId !== overId) {
+      const title = board.columns.flatMap((column) => column.cards).find((card) => card.id === cardId)?.title;
+      const from = columnForCard(cardId);
+      const to = board.columns.find((column) => column.id === overId)?.id ?? columnForCard(overId);
+      dispatch({ type: "MOVE_CARD", activeId: cardId, overId });
+      if (title && from && to && from !== to) recordActivity(`Moved “${title}” to ${board.columns.find((column) => column.id === to)?.title ?? "another column"}`);
     }
-    return Array.from(merged);
-  }, [teamMembers]);
-
-  if (!boardReady) return <div className="p-10 text-center">Loading your board…</div>;
-
-  function handleOpenEditModal(columnId: string, card: Card) {
-    if (Date.now() - lastDragEndRef.current < 150) return;
-    setModal({ mode: "edit", columnId, card });
   }
+  function openEdit(columnId: string, card: Card) {
+    if (Date.now() - lastDragEndRef.current > 150) setModal({ mode: "edit", columnId, card });
+  }
+  function deleteCard(columnId: string, cardId: string): boolean {
+    const title = board.columns.find((column) => column.id === columnId)?.cards.find((card) => card.id === cardId)?.title;
+    if (window.confirm("Delete this task? This cannot be undone.")) {
+      dispatch({ type: "DELETE_CARD", columnId, cardId });
+      if (title) recordActivity(`Deleted task “${title}”`);
+      return true;
+    }
+    return false;
+  }
+  function recordActivity(summary: string) {
+    setActivities((current) => [{ id: crypto.randomUUID(), summary, at: new Date().toISOString() }, ...current].slice(0, 30));
+  }
+  async function sendWorkspaceInvite(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!supabase || !workspaceId || !userId) return;
+    setTeamError("");
+    setInviteMessage("");
+    const targetEmail = inviteEmail.trim().toLowerCase();
+    if (targetEmail === userEmail.toLowerCase()) { setTeamError("You already belong to this workspace."); return; }
+    const { data, error } = await supabase.from("workspace_invites")
+      .insert({ workspace_id: workspaceId, invited_email: targetEmail, role: inviteRole, created_by: userId })
+      .select("id, invited_email, role, created_at").single();
+    if (error || !data) { setTeamError(error?.message ?? "The invitation could not be created."); return; }
+    const { error: emailError } = await supabase.auth.signInWithOtp({
+      email: targetEmail,
+      options: { shouldCreateUser: true, emailRedirectTo: `${window.location.origin}/?invite=${data.id}` },
+    });
+    if (emailError) {
+      await supabase.from("workspace_invites").delete().eq("id", data.id);
+      setTeamError(emailError.message);
+      return;
+    }
+    setWorkspaceInvites((current) => [data as WorkspaceInvite, ...current]);
+    setInviteMessage(`Invitation email sent to ${targetEmail}.`);
+    setInviteEmail("");
+  }
+  async function changeMemberRole(memberId: string, role: "admin" | "member") {
+    if (!supabase || !workspaceId) return;
+    const { error } = await supabase.from("workspace_members").update({ role }).eq("workspace_id", workspaceId).eq("user_id", memberId);
+    if (error) setTeamError(error.message);
+    else setWorkspaceMembers((current) => current.map((member) => member.user_id === memberId ? { ...member, role } : member));
+  }
+  async function removeWorkspaceMember(memberId: string) {
+    if (!supabase || !workspaceId || !window.confirm("Remove this member from the workspace?")) return;
+    const { error } = await supabase.from("workspace_members").delete().eq("workspace_id", workspaceId).eq("user_id", memberId);
+    if (error) setTeamError(error.message);
+    else setWorkspaceMembers((current) => current.filter((member) => member.user_id !== memberId));
+  }
+  async function cancelWorkspaceInvite(inviteId: string) {
+    if (!supabase || !window.confirm("Cancel this invitation?")) return;
+    const { error } = await supabase.from("workspace_invites").delete().eq("id", inviteId);
+    if (error) setTeamError(error.message);
+    else setWorkspaceInvites((current) => current.filter((invite) => invite.id !== inviteId));
+  }
+  function saveProject(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!projectForm?.name.trim()) return;
+    const project: Project = { ...projectForm, id: projectForm.id ?? crypto.randomUUID() };
+    setProjects((current) => projectForm.id ? current.map((item) => item.id === project.id ? project : item) : [...current, project]);
+    recordActivity(`${projectForm.id ? "Updated" : "Created"} project “${project.name}”`);
+    setProjectForm(null);
+  }
+
+  if (!boardReady) return <main className="auth-page"><section className="auth-card auth-skeleton"><div className="skeleton-block"/><div className="skeleton-block short"/><div className="skeleton-block"/></section></main>;
+
+  const assigneeChoices = Array.from(new Set([userName || userEmail.split("@")[0], ...members.map((member) => member.name)].filter(Boolean)));
+  const createTask = () => setModal({ mode: "create", columnId: board.columns[0]?.id ?? "col-backlog" });
 
   return (
-    <div
-      data-theme={theme}
-      data-palette={palette}
-      data-layout={layout}
-      className="orisis-backdrop flex min-h-screen flex-col"
-    >
-      <BoardHeader
-        onSignOut={onSignOut}
-        theme={theme}
-        palette={palette}
-        layout={layout}
-        onThemeChange={setTheme}
-        onPaletteChange={setPalette}
-        onLayoutChange={setLayout}
-        totalCards={totalCards}
-        doneCards={doneCards}
-        teamMembers={teamMembers}
-        highlightedMember={highlightedMember}
-        onToggleMember={(name) =>
-          setHighlightedMember((prev) => (prev === name ? null : name))
-        }
-        onNewTask={() =>
-          setModal({
-            mode: "create",
-            columnId: board.columns[0]?.id ?? "col-backlog",
-          })
-        }
-      />
-
-      <main className="mx-auto flex w-full max-w-[1640px] flex-1 flex-col px-5 py-6 sm:px-8">
-        {saveError && <p role="status" className="mb-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">{saveError}</p>}
-        <DndContext
-          id={dndId}
-          sensors={sensors}
-          collisionDetection={collisionDetection}
-          onDragStart={handleDragStart}
-          onDragOver={handleDragOver}
-          onDragEnd={handleDragEnd}
-          onDragCancel={handleDragCancel}
-        >
-          <div
-            data-testid="board-columns"
-            className={
-              layout === "vertical"
-                ? "mx-auto flex w-full max-w-6xl flex-1 flex-col gap-4"
-                : "grid flex-1 grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5"
-            }
-          >
-            {board.columns.map((column) => (
-              <KanbanColumn
-                key={column.id}
-                column={column}
-                layout={layout}
-                isDropTarget={
-                  activeDrag !== null &&
-                  overColumnId === column.id &&
-                  activeDrag.columnId !== column.id
-                }
-                highlightedMember={highlightedMember}
-                onRenameColumn={(columnId, title) =>
-                  dispatch({ type: "RENAME_COLUMN", columnId, title })
-                }
-                onAddCard={(columnId, title, details, assignee) =>
-                  dispatch({
-                    type: "ADD_CARD",
-                    columnId,
-                    title,
-                    details,
-                    assignee,
-                  })
-                }
-                onEditCard={handleOpenEditModal}
-                onDeleteCard={(columnId, cardId) =>
-                  dispatch({ type: "DELETE_CARD", columnId, cardId })
-                }
-              />
-            ))}
+    <WorkspaceChrome activePage={page} onNavigate={setPage} userName={userName} userEmail={userEmail} workspaces={workspaces} activeWorkspaceId={workspaceId} onWorkspaceChange={onWorkspaceChange} onSignOut={onSignOut} theme={theme} onThemeChange={setTheme} searchValue={search} onSearchChange={setSearch} onCreateTask={createTask}>
+      {saveError && <p role="status" className="save-error">{saveError}</p>}
+      {page === "Overview" && <OverviewPage userName={userName || userEmail.split("@")[0]} total={totalTasks} done={doneTasks} pending={totalTasks - doneTasks} completion={completion} columns={board.columns.map((column) => ({ title: column.title, count: column.cards.length }))} projects={projects} cards={allCards} activities={activities} />}
+      {page === "Kanban Board" && <section>
+        <div className="board-toolbar"><div><h1>Kanban Board</h1><p>Move work forward, one task at a time.</p></div><div className="board-layout-toggle"><button type="button" aria-pressed={layout === "horizontal"} onClick={() => setLayout("horizontal")}>Board</button><button type="button" aria-pressed={layout === "vertical"} onClick={() => setLayout("vertical")}>List</button></div></div>
+        <DndContext id={dndId} sensors={sensors} collisionDetection={collisionDetection} onDragStart={handleDragStart} onDragOver={handleDragOver} onDragEnd={handleDragEnd} onDragCancel={() => { setActiveDrag(null); setOverColumnId(null); }}>
+          <div data-testid="board-columns" className={layout === "vertical" ? "flex flex-col gap-3" : "grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-5"}>
+            {visibleBoard.columns.map((column) => <KanbanColumn key={column.id} column={column} teamNames={assigneeChoices} layout={layout} isDropTarget={activeDrag !== null && overColumnId === column.id && activeDrag.columnId !== column.id} highlightedMember={null} onRenameColumn={(columnId, title) => { dispatch({ type: "RENAME_COLUMN", columnId, title }); recordActivity(`Renamed a board column to “${title}”`); }} onAddCard={(columnId, title, details, assignee) => { dispatch({ type: "ADD_CARD", columnId, title, details, assignee }); recordActivity(`Created task “${title}”`); }} onEditCard={openEdit} onDeleteCard={deleteCard} />)}
           </div>
-
-          <DragOverlay>
-            {activeDrag ? (
-              <KanbanCard
-                card={activeDrag.card}
-                columnId={activeDrag.columnId}
-                columnAccent={activeDrag.columnAccent}
-                onEdit={() => {}}
-                onDelete={() => {}}
-                isOverlay
-              />
-            ) : null}
-          </DragOverlay>
+          <DragOverlay>{activeDrag ? <KanbanCard card={activeDrag.card} columnId={activeDrag.columnId} columnAccent={activeDrag.accent} onEdit={() => {}} onDelete={() => {}} isOverlay /> : null}</DragOverlay>
         </DndContext>
-      </main>
+      </section>}
+      {page === "My Tasks" && <TasksPage cards={allCards.filter((card) => `${card.title} ${card.details}`.toLowerCase().includes(search.trim().toLowerCase()))} onEdit={openEdit} onDelete={deleteCard} />}
+      {page === "Projects" && <ProjectsPage projects={projects} cards={allCards} search={search} onCreate={() => setProjectForm({ name: "", description: "", status: "Planning", startDate: new Date().toISOString().slice(0, 10), deadline: "" })} onEdit={(project) => setProjectForm(project)} onDelete={(id) => { if (window.confirm("Delete this project?")) { setProjects((current) => current.filter((project) => project.id !== id)); dispatch({ type: "REPLACE_BOARD", board: { columns: board.columns.map((column) => ({ ...column, cards: column.cards.map((card) => card.projectId === id ? { ...card, projectId: undefined } : card) })) } }); recordActivity("Deleted a project"); } }} />}
+      {page === "Calendar" && <CalendarPage projects={projects} cards={allCards} />}
+      {page === "Team" && <TeamPage currentUserId={userId ?? ""} role={workspaces.find((workspace) => workspace.id === workspaceId)?.role ?? "owner"} members={workspaceMembers} invites={workspaceInvites} ready={teamReady} error={teamError} message={inviteMessage} inviteEmail={inviteEmail} inviteRole={inviteRole} onInviteEmail={setInviteEmail} onInviteRole={setInviteRole} onInvite={sendWorkspaceInvite} onRoleChange={changeMemberRole} onRemoveMember={removeWorkspaceMember} onCancelInvite={cancelWorkspaceInvite} />}
+      {page === "Activity" && <ActivityPage activities={activities} />}
+      {page === "Reports" && <ReportsPage columns={board.columns.map((column) => ({ title: column.title, count: column.cards.length }))} total={totalTasks} completion={completion} />}
+      {page === "Settings" && <SettingsPage theme={theme} onThemeChange={setTheme} name={userName} email={userEmail} />}
+      {page === "Help & Support" && <HelpPage />}
 
-      {modal && (
-        <CardModal
-          mode={modal.mode}
-          columns={board.columns}
-          initialColumnId={modal.columnId}
-          card={modal.mode === "edit" ? modal.card : undefined}
-          teamNames={selectableNames}
-          onClose={() => setModal(null)}
-          onSave={({ title, details, assignee, targetColumnId }) => {
-            if (modal.mode === "create") {
-              dispatch({
-                type: "ADD_CARD",
-                columnId: targetColumnId,
-                title,
-                details,
-                assignee,
-              });
-            } else {
-              dispatch({
-                type: "UPDATE_CARD",
-                columnId: modal.columnId,
-                cardId: modal.card.id,
-                targetColumnId,
-                title,
-                details,
-                assignee,
-              });
-            }
-            setModal(null);
-          }}
-          onDelete={
-            modal.mode === "edit"
-              ? () => {
-                  dispatch({
-                    type: "DELETE_CARD",
-                    columnId: modal.columnId,
-                    cardId: modal.card.id,
-                  });
-                  setModal(null);
-                }
-              : undefined
-          }
-        />
-      )}
-    </div>
+      {modal && <CardModal mode={modal.mode} columns={board.columns} projects={projects} initialColumnId={modal.columnId} card={modal.mode === "edit" ? modal.card : undefined} teamNames={assigneeChoices.length ? assigneeChoices : ["Unassigned"]} onClose={() => setModal(null)} onSave={({ title, details, assignee, targetColumnId, priority, dueDate, labels, projectId }) => { if (modal.mode === "create") { dispatch({ type: "ADD_CARD", columnId: targetColumnId, title, details, assignee, priority, dueDate, labels, projectId, id: createCardId() }); recordActivity(`Created task “${title}”`); } else { dispatch({ type: "UPDATE_CARD", columnId: modal.columnId, cardId: modal.card.id, targetColumnId, title, details, assignee, priority, dueDate, labels, projectId }); recordActivity(`Updated task “${title}”`); } setModal(null); }} onDelete={modal.mode === "edit" ? () => { if (deleteCard(modal.columnId, modal.card.id)) setModal(null); } : undefined} />}
+      {projectForm && <ProjectDialog value={projectForm} onChange={setProjectForm} onClose={() => setProjectForm(null)} onSubmit={saveProject} />}
+    </WorkspaceChrome>
   );
 }
+
+function PageHeading({ title, subtitle, action }: { title: string; subtitle: string; action?: React.ReactNode }) {
+  return <div className="page-heading"><div><h1>{title}</h1><p>{subtitle}</p></div>{action}</div>;
+}
+
+function OverviewPage({ userName, total, done, pending, completion, columns, projects, cards, activities }: { userName: string; total: number; done: number; pending: number; completion: number; columns: { title: string; count: number }[]; projects: Project[]; cards: (Card & { columnId: string; columnTitle: string })[]; activities: ActivityEvent[] }) {
+  const deadlines = [...cards.filter((card) => card.dueDate).map((card) => ({ id: card.id, title: card.title, date: card.dueDate! })), ...projects.filter((project) => project.deadline).map((project) => ({ id: project.id, title: project.name, date: project.deadline }))].sort((a, b) => a.date.localeCompare(b.date)).slice(0, 4);
+  return <><PageHeading title={`Welcome back, ${userName}`} subtitle="Here's what's happening with your workspace." />
+    <div className="dashboard-grid"><StatCard label="Total projects" value={projects.length} icon={<FolderKanban size={16}/>} /><StatCard label="Total tasks" value={total} icon={<ListTodo size={16}/>} /><StatCard label="Completed tasks" value={done} icon={<Check size={16}/>} /><StatCard label="Pending tasks" value={pending} icon={<Activity size={16}/>} /></div>
+    <div className="dashboard-panels"><section className="dashboard-panel"><h2 className="panel-title">Task completion <small>{completion}% complete</small></h2><div className="progress-track"><div className="progress-fill" style={{ width: `${completion}%` }} /></div><div className="status-summary" style={{ marginTop: 20 }}>{columns.map((column, index) => <div className="status-row" key={column.title}><i className="status-dot" style={{ background: ["#9299a8", "#7865f5", "#a78bfa", "#f59e0b", "#22c55e"][index] }} /><span>{column.title}</span><b>{column.count}</b></div>)}</div></section>
+      <section className="dashboard-panel"><h2 className="panel-title">Projects <small>{projects.length} total</small></h2>{projects.length ? projects.slice(0, 4).map((project) => <ProjectLine key={project.id} project={project} taskCount={cards.filter((card) => card.projectId === project.id).length} />) : <div className="inline-empty"><div className="empty-icon"><FolderKanban size={18}/></div><strong>No projects yet</strong><span>Create a project to start tracking delivery dates and progress.</span></div>}</section></div>
+    <div className="dashboard-panels"><section className="dashboard-panel"><h2 className="panel-title">Upcoming deadlines</h2>{deadlines.length ? deadlines.map((item) => <div className="project-line" key={item.id}><CalendarDays size={14} className="calendar-icon"/><span>{item.title}</span><small>{new Date(`${item.date}T12:00:00`).toLocaleDateString()}</small></div>) : <div className="inline-empty"><strong>No deadlines scheduled</strong><span>Add a due date to a task or a deadline to a project.</span></div>}</section><section className="dashboard-panel"><h2 className="panel-title">Recent activity</h2>{activities.length ? activities.slice(0, 4).map((event) => <ActivityLine key={event.id} event={event}/>) : <div className="inline-empty"><Activity size={17} color="var(--text-muted)"/><strong>No activity recorded</strong><span>Changes to tasks and projects will appear here.</span></div>}</section></div>
+  </>;
+}
+function StatCard({ label, value, icon }: { label: string; value: number; icon: React.ReactNode }) { return <article className="stat-card"><div className="stat-card-top"><span>{label}</span><i className="stat-card-icon">{icon}</i></div><strong>{value}</strong></article>; }
+function TasksPage({ cards, onEdit, onDelete }: { cards: (Card & { columnId: string; columnTitle: string })[]; onEdit: (columnId: string, card: Card) => void; onDelete: (columnId: string, cardId: string) => void }) {
+  return <><PageHeading title="My Tasks" subtitle={`${cards.length} task${cards.length === 1 ? "" : "s"} match your search.`} />{cards.length ? <div className="task-list">{cards.map((card) => <article key={card.id} className="task-row"><span className="task-status-dot"/><button className="task-row-title" onClick={() => onEdit(card.columnId, card)}>{card.title}<small>{card.details}</small></button><span className={`priority-chip priority-${(card.priority ?? "Medium").toLowerCase()}`}>{card.priority ?? "Medium"}</span>{card.dueDate && <time className="task-status-label" dateTime={card.dueDate}>{new Date(`${card.dueDate}T12:00:00`).toLocaleDateString()}</time>}<span className="task-status-label">{card.columnTitle}</span><button className="task-row-action" onClick={() => onEdit(card.columnId, card)}>Edit</button><button className="task-row-action danger" onClick={() => onDelete(card.columnId, card.id)}>Delete</button></article>)}</div> : <EmptyPage icon={<ListTodo size={18}/>} title="No tasks found" text="Try another search or create a task from the top bar." />}</>;
+}
+function ProjectsPage({ projects, cards, search, onCreate, onEdit, onDelete }: { projects: Project[]; cards: (Card & { columnId: string })[]; search: string; onCreate: () => void; onEdit: (project: Project) => void; onDelete: (id: string) => void }) {
+  const [filter, setFilter] = useState("All");
+  const [openId, setOpenId] = useState<string | null>(null);
+  const filtered = projects.filter((project) => (filter === "All" || project.status === filter) && `${project.name} ${project.description}`.toLowerCase().includes(search.trim().toLowerCase()));
+  const action = <button className="page-primary-button" onClick={onCreate}><Plus size={15}/>New project</button>;
+  return <><PageHeading title="Projects" subtitle="Plan initiatives and keep work moving toward its deadline." action={action} />{projects.length > 0 && <div className="filter-chips" role="group" aria-label="Filter projects">{["All", "Planning", "Active", "Completed"].map((item) => <button key={item} aria-pressed={filter === item} onClick={() => setFilter(item)}>{item}</button>)}</div>}{filtered.length ? <div className="projects-grid">{filtered.map((project) => { const projectTasks = cards.filter((card) => card.projectId === project.id); const complete = projectTasks.filter((card) => card.columnId === "col-done").length; const progress = projectTasks.length ? Math.round(complete / projectTasks.length * 100) : 0; const expanded = openId === project.id; return <article className="project-card" key={project.id}><div className="project-card-top"><span className={`project-status status-${project.status.toLowerCase()}`}>{project.status}</span><button className="task-row-action" onClick={() => onEdit(project)}>Edit</button></div><button className="project-name-button" aria-expanded={expanded} onClick={() => setOpenId(expanded ? null : project.id)}>{project.name}</button><p>{project.description || "No description added."}</p><div className="project-meta"><span>{projectTasks.length} tasks</span><span>{progress}% complete</span></div><div className="progress-track"><div className="progress-fill" style={{ width: `${progress}%` }}/></div><div className="project-meta"><span>Start {project.startDate || "Not set"}</span><span>Due {project.deadline || "No deadline"}</span></div>{expanded && <div className="project-details">{projectTasks.length ? projectTasks.map((card) => <span key={card.id}>{card.title}</span>) : <span>No tasks linked to this project yet.</span>}</div>}<button className="task-row-action danger" onClick={() => onDelete(project.id)}>Delete project</button></article>; })}</div> : projects.length ? <EmptyPage icon={<FolderKanban size={18}/>} title="No matching projects" text="Try another search or project status." /> : <EmptyPage icon={<FolderKanban size={18}/>} title="Create your first project" text="Projects help you group work and keep delivery dates visible." />}</>;
+}
+function CalendarPage({ projects, cards }: { projects: Project[]; cards: Card[] }) {
+  const deadlines = [...projects.filter((project) => project.deadline).map((project) => ({ id: project.id, title: project.name, date: project.deadline, type: "Project" })), ...cards.filter((card) => card.dueDate).map((card) => ({ id: card.id, title: card.title, date: card.dueDate!, type: "Task" }))].sort((a, b) => a.date.localeCompare(b.date));
+  return <><PageHeading title="Calendar" subtitle="Upcoming project and task deadlines." />{deadlines.length ? <div className="task-list">{deadlines.map((item) => <div className="task-row" key={`${item.type}-${item.id}`}><CalendarDays size={17} className="calendar-icon"/><strong className="task-row-title">{item.title}</strong><span className="task-status-label">{item.type}</span><span className="task-status-label">{new Date(`${item.date}T12:00:00`).toLocaleDateString()}</span></div>)}</div> : <EmptyPage icon={<CalendarDays size={18}/>} title="No upcoming deadlines" text="Add a due date to a task or project and it will show up here." />}</>;
+}
+function ActivityPage({ activities }: { activities: ActivityEvent[] }) { return <><PageHeading title="Activity" subtitle="Recent changes in your workspace."/>{activities.length ? <div className="task-list">{activities.map((event) => <ActivityLine key={event.id} event={event}/>)}</div> : <EmptyPage icon={<Activity size={18}/>} title="No activity yet" text="Changes to tasks and projects will appear here."/>}</>; }
+function ActivityLine({ event }: { event: ActivityEvent }) { return <div className="activity-line"><span className="activity-indicator"/><span>{event.summary}</span><time dateTime={event.at}>{new Date(event.at).toLocaleString()}</time></div>; }
+function TeamPage({ currentUserId, role, members, invites, ready, error, message, inviteEmail, inviteRole, onInviteEmail, onInviteRole, onInvite, onRoleChange, onRemoveMember, onCancelInvite }: { currentUserId: string; role: string; members: WorkspaceMember[]; invites: WorkspaceInvite[]; ready: boolean; error: string; message: string; inviteEmail: string; inviteRole: "admin" | "member"; onInviteEmail: (email: string) => void; onInviteRole: (role: "admin" | "member") => void; onInvite: (event: React.FormEvent<HTMLFormElement>) => void; onRoleChange: (memberId: string, role: "admin" | "member") => void; onRemoveMember: (memberId: string) => void; onCancelInvite: (inviteId: string) => void }) {
+  const canManage = role === "owner" || role === "admin";
+  return <><PageHeading title="Team" subtitle="Manage workspace members and email invitations." />
+    {error && <p className="team-error" role="alert">{error}</p>}
+    {canManage && <section className="settings-section"><h2>Invite by email</h2><form className="invite-form" onSubmit={onInvite}><label>Email address<input required type="email" value={inviteEmail} onChange={(event) => onInviteEmail(event.target.value)} placeholder="name@example.com" /></label><label>Role<select value={inviteRole} onChange={(event) => onInviteRole(event.target.value as "admin" | "member")}><option value="member">Member</option>{role === "owner" && <option value="admin">Admin</option>}</select></label><button className="page-primary-button" type="submit"><Plus size={14}/>Send invite</button></form>{message && <p className="invite-message" role="status">{message}</p>}{error && <p className="team-error" role="alert">{error}</p>}</section>}
+    <section className="settings-section"><h2>Workspace members <small className="member-count">{members.length}</small></h2>{!ready ? <div className="team-loading">Loading members…</div> : members.length ? <div className="member-list">{members.map((member) => { const memberName = member.profiles.full_name || member.profiles.email.split("@")[0]; const isSelf = member.user_id === currentUserId; return <div className="member-row" key={member.user_id}><PortraitAvatar name={memberName} size="lg"/><div className="member-identity"><strong>{memberName}{isSelf ? " (you)" : ""}</strong><span>{member.profiles.email}</span></div>{role === "owner" && member.role !== "owner" ? <select aria-label={`Role for ${memberName}`} value={member.role} onChange={(event) => onRoleChange(member.user_id, event.target.value as "admin" | "member")}><option value="member">Member</option><option value="admin">Admin</option></select> : <span className="owner-badge">{member.role}</span>}{role === "owner" && member.role !== "owner" && <button className="task-row-action danger" onClick={() => onRemoveMember(member.user_id)}>Remove</button>}</div>; })}</div> : <p className="settings-note">No registered members found for this workspace.</p>}</section>
+    {canManage && <section className="settings-section"><h2>Pending invitations <small className="member-count">{invites.length}</small></h2>{invites.length ? <div className="member-list">{invites.map((invite) => <div className="member-row" key={invite.id}><div className="invite-pending-icon"><Mail size={16}/></div><div className="member-identity"><strong>{invite.invited_email}</strong><span>Sent {new Date(invite.created_at).toLocaleDateString()}</span></div><span className="owner-badge">{invite.role}</span><button className="task-row-action danger" onClick={() => onCancelInvite(invite.id)}>Cancel</button></div>)}</div> : <p className="settings-note">No invitations are waiting for a response.</p>}</section>}
+  </>;
+}
+function ReportsPage({ columns, total, completion }: { columns: { title: string; count: number }[]; total: number; completion: number }) { return <><PageHeading title="Reports" subtitle="A live summary based on tasks in your board."/><div className="reports-layout"><section className="dashboard-panel"><h2 className="panel-title">Completion rate</h2><strong className="report-number">{completion}%</strong><p className="settings-note">{total} total task{total === 1 ? "" : "s"}</p><div className="progress-track"><div className="progress-fill" style={{ width: `${completion}%` }}/></div></section><section className="dashboard-panel"><h2 className="panel-title">Tasks by status</h2><div className="status-summary">{columns.map((column) => <div className="status-row" key={column.title}><span>{column.title}</span><b>{column.count}</b></div>)}</div></section></div></>; }
+function SettingsPage({ theme, onThemeChange, name, email }: { theme: ThemeMode; onThemeChange: (theme: ThemeMode) => void; name: string; email: string }) { return <><PageHeading title="Settings" subtitle="Manage your account and workspace preferences."/><section className="settings-section"><h2>My profile</h2><div className="settings-row"><span>Name</span><strong>{name || email.split("@")[0]}</strong></div><div className="settings-row"><span>Email</span><strong>{email}</strong></div></section><section className="settings-section"><h2>Appearance</h2><div className="settings-row"><span>Color theme</span><div className="theme-choice"><button aria-pressed={theme === "night"} onClick={() => onThemeChange("night")}>Dark</button><button aria-pressed={theme === "day"} onClick={() => onThemeChange("day")}>Light</button></div></div></section><section className="settings-section"><h2>Security</h2><p className="settings-note">Sign-in and password recovery are managed securely by Supabase Auth.</p></section></>; }
+function HelpPage() { return <><PageHeading title="Help & Support" subtitle="A few quick notes to help you get started."/><div className="help-grid"><article className="dashboard-panel"><h2 className="panel-title">Moving tasks</h2><p className="settings-note">Drag cards between columns. Select a card to edit its title, details, and assignee.</p></article><article className="dashboard-panel"><h2 className="panel-title">Saving your work</h2><p className="settings-note">Your board saves to your private Supabase account. If you see a save error, confirm the database setup SQL has been run.</p></article></div></>; }
+function EmptyPage({ icon, title, text, action }: { icon: React.ReactNode; title: string; text: string; action?: React.ReactNode }) { return <div className="empty-page-card"><div><div className="empty-icon" style={{ margin: "auto" }}>{icon}</div><h2>{title}</h2><p>{text}</p>{action && <div style={{ marginTop: 16 }}>{action}</div>}</div></div>; }
+function ProjectLine({ project, taskCount }: { project: Project; taskCount: number }) { return <div className="project-line"><span className="project-color-dot"/><span>{project.name}</span><small>{taskCount} tasks</small></div>; }
+function ProjectDialog({ value, onChange, onClose, onSubmit }: { value: ProjectForm; onChange: (value: ProjectForm) => void; onClose: () => void; onSubmit: (event: React.FormEvent<HTMLFormElement>) => void }) {
+  return <div className="project-dialog-backdrop" onClick={onClose}><form role="dialog" aria-modal="true" aria-labelledby="project-dialog-title" className="project-dialog" onClick={(event) => event.stopPropagation()} onSubmit={onSubmit}><div className="project-dialog-heading"><div><h2 id="project-dialog-title">{value.id ? "Edit project" : "New project"}</h2><p>Keep the project basics clear and up to date.</p></div><button type="button" aria-label="Close" onClick={onClose}><X size={17}/></button></div><label>Project name<input required autoFocus value={value.name} onChange={(event) => onChange({ ...value, name: event.target.value })}/></label><label>Description<textarea rows={3} value={value.description} onChange={(event) => onChange({ ...value, description: event.target.value })}/></label><div className="project-form-grid"><label>Status<select value={value.status} onChange={(event) => onChange({ ...value, status: event.target.value as Project["status"] })}><option>Planning</option><option>Active</option><option>Completed</option></select></label><label>Start date<input type="date" value={value.startDate} onChange={(event) => onChange({ ...value, startDate: event.target.value })}/></label><label>Deadline<input type="date" value={value.deadline} onChange={(event) => onChange({ ...value, deadline: event.target.value })}/></label></div><div className="project-dialog-actions"><button type="button" className="task-row-action" onClick={onClose}>Cancel</button><button className="page-primary-button">{value.id ? "Save project" : "Create project"}</button></div></form></div>;
+}
+

@@ -3,7 +3,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Trash2, X } from "lucide-react";
 import { ACCENT_VARS } from "@/lib/accents";
-import { getAssigneeAccent, type Card, type Column } from "@/lib/kanban";
+import { getAssigneeAccent, type Card, type Column, type Project } from "@/lib/kanban";
 import { PortraitAvatar } from "./PortraitAvatar";
 
 interface CardModalProps {
@@ -12,12 +12,17 @@ interface CardModalProps {
   initialColumnId: string;
   card?: Card;
   teamNames: string[];
+  projects?: Project[];
   onClose: () => void;
   onSave: (payload: {
     title: string;
     details: string;
     assignee: string;
     targetColumnId: string;
+    priority: NonNullable<Card["priority"]>;
+    dueDate: string;
+    labels: string[];
+    projectId?: string;
   }) => void;
   onDelete?: () => void;
 }
@@ -28,6 +33,7 @@ export function CardModal({
   initialColumnId,
   card,
   teamNames,
+  projects = [],
   onClose,
   onSave,
   onDelete,
@@ -36,6 +42,10 @@ export function CardModal({
   const [details, setDetails] = useState(card?.details ?? "");
   const [assignee, setAssignee] = useState(card?.assignee ?? "");
   const [targetColumnId, setTargetColumnId] = useState(initialColumnId);
+  const [priority, setPriority] = useState<NonNullable<Card["priority"]>>(card?.priority ?? "Medium");
+  const [dueDate, setDueDate] = useState(card?.dueDate ?? "");
+  const [labels, setLabels] = useState(card?.labels?.join(", ") ?? "");
+  const [projectId, setProjectId] = useState(card?.projectId ?? "");
 
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
@@ -48,7 +58,7 @@ export function CardModal({
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
     if (!title.trim()) return;
-    onSave({ title, details, assignee, targetColumnId });
+    onSave({ title, details, assignee, targetColumnId, priority, dueDate, labels: labels.split(",").map((label) => label.trim()).filter(Boolean), projectId: projectId || undefined });
   }
 
   return (
@@ -156,19 +166,20 @@ export function CardModal({
               </label>
               <div className="flex items-center gap-2">
                 <PortraitAvatar name={assignee || "Unassigned"} size="md" />
-                <input
+                <select
                   id="modal-card-assignee"
-                  type="text"
-                  value={assignee}
+                  value={assignee || "Unassigned"}
                   onChange={(e) => setAssignee(e.target.value)}
-                  placeholder="Assign owner"
                   className="w-full rounded-xl border px-3 py-2 text-sm focus:outline-2 focus:outline-[var(--accent-primary)]"
                   style={{
                     backgroundColor: "var(--bg-input)",
                     borderColor: "var(--border-subtle)",
                     color: "var(--text-primary)",
                   }}
-                />
+                >
+                  <option value="Unassigned">Unassigned</option>
+                  {teamNames.filter((name) => name !== "Unassigned").map((name) => <option key={name} value={name}>{name}</option>)}
+                </select>
               </div>
             </div>
 
@@ -200,13 +211,30 @@ export function CardModal({
             </div>
           </div>
 
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <label htmlFor="modal-card-priority" className="block text-xs font-semibold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>Priority
+              <select id="modal-card-priority" value={priority} onChange={(e) => setPriority(e.target.value as NonNullable<Card["priority"]>)} className="mt-1.5 w-full rounded-xl border px-3 py-2 text-sm font-medium" style={{ backgroundColor: "var(--bg-input)", borderColor: "var(--border-subtle)", color: "var(--text-primary)" }}><option>Low</option><option>Medium</option><option>High</option></select>
+            </label>
+            <label htmlFor="modal-card-due-date" className="block text-xs font-semibold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>Due date
+              <input id="modal-card-due-date" type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} className="mt-1.5 w-full rounded-xl border px-3 py-2 text-sm" style={{ backgroundColor: "var(--bg-input)", borderColor: "var(--border-subtle)", color: "var(--text-primary)" }} />
+            </label>
+          </div>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <label htmlFor="modal-card-labels" className="block text-xs font-semibold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>Labels
+              <input id="modal-card-labels" type="text" value={labels} onChange={(e) => setLabels(e.target.value)} placeholder="Design, frontend" className="mt-1.5 w-full rounded-xl border px-3 py-2 text-sm" style={{ backgroundColor: "var(--bg-input)", borderColor: "var(--border-subtle)", color: "var(--text-primary)" }} />
+            </label>
+            {projects.length > 0 && <label htmlFor="modal-card-project" className="block text-xs font-semibold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>Project
+              <select id="modal-card-project" value={projectId} onChange={(e) => setProjectId(e.target.value)} className="mt-1.5 w-full rounded-xl border px-3 py-2 text-sm" style={{ backgroundColor: "var(--bg-input)", borderColor: "var(--border-subtle)", color: "var(--text-primary)" }}><option value="">No project</option>{projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}</select>
+            </label>}
+          </div>
+
           {teamNames.length > 0 && (
             <div>
               <span
                 className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider"
                 style={{ color: "var(--text-muted)" }}
               >
-                Team Portraits
+                Assign to
               </span>
               <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
                 {teamNames.map((name) => {
@@ -284,3 +312,4 @@ export function CardModal({
     </div>
   );
 }
+

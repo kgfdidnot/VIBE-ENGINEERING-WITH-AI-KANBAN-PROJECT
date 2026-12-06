@@ -6,16 +6,7 @@ export type ThemePalette = "cobalt" | "emerald" | "violet";
 
 export type BoardLayout = "horizontal" | "vertical";
 
-export const TEAM_ROSTER: string[] = [
-  "Maya Lin",
-  "Devon Brooks",
-  "Priya Nair",
-  "Lucas Meyer",
-  "Elena Vance",
-  "Samir Patel",
-  "Nadia Cho",
-  "Marcus Cole",
-];
+export const TEAM_ROSTER: string[] = [];
 
 export const THEME_PALETTES: {
   id: ThemePalette;
@@ -32,6 +23,10 @@ export interface Card {
   title: string;
   details: string;
   assignee: string;
+  priority?: "Low" | "Medium" | "High";
+  dueDate?: string;
+  labels?: string[];
+  projectId?: string;
 }
 
 export interface Column {
@@ -45,6 +40,15 @@ export interface BoardState {
   columns: Column[];
 }
 
+export interface Project {
+  id: string;
+  name: string;
+  description: string;
+  status: "Planning" | "Active" | "Completed";
+  startDate: string;
+  deadline: string;
+}
+
 export type BoardAction =
   | { type: "REPLACE_BOARD"; board: BoardState }
   | { type: "RENAME_COLUMN"; columnId: string; title: string }
@@ -54,6 +58,10 @@ export type BoardAction =
       title: string;
       details: string;
       assignee: string;
+      priority?: Card["priority"];
+      dueDate?: string;
+      labels?: string[];
+      projectId?: string;
       id?: string;
     }
   | {
@@ -64,6 +72,10 @@ export type BoardAction =
       title: string;
       details: string;
       assignee: string;
+      priority?: Card["priority"];
+      dueDate?: string;
+      labels?: string[];
+      projectId?: string;
     }
   | { type: "DELETE_CARD"; columnId: string; cardId: string }
   | { type: "MOVE_CARD"; activeId: string; overId: string };
@@ -79,13 +91,13 @@ export const INITIAL_BOARD: BoardState = {
           id: "card-1",
           title: "Define Q4 onboarding metrics",
           details: "Align activation milestones across product and analytics.",
-          assignee: "Maya Lin",
+          assignee: "Unassigned",
         },
         {
           id: "card-2",
           title: "Audit mobile breakpoint spacing",
           details: "Verify column scroll behavior on compact tablet viewports.",
-          assignee: "Devon Brooks",
+          assignee: "Unassigned",
         },
       ],
     },
@@ -98,13 +110,13 @@ export const INITIAL_BOARD: BoardState = {
           id: "card-3",
           title: "Draft API error copy guide",
           details: "Standardize actionable recovery messages for client forms.",
-          assignee: "Priya Nair",
+          assignee: "Unassigned",
         },
         {
           id: "card-4",
           title: "Configure CI bundle budget",
           details: "Track client route chunk sizes on pull requests.",
-          assignee: "Lucas Meyer",
+          assignee: "Unassigned",
         },
       ],
     },
@@ -117,13 +129,13 @@ export const INITIAL_BOARD: BoardState = {
           id: "card-5",
           title: "Build Day and Night tokens",
           details: "Calibrate contrast ratios across primary, coral, and teal accents.",
-          assignee: "Elena Vance",
+          assignee: "Unassigned",
         },
         {
           id: "card-6",
           title: "Implement drag overlay physics",
           details: "Smooth card elevation and drop transitions across columns.",
-          assignee: "Samir Patel",
+          assignee: "Unassigned",
         },
       ],
     },
@@ -136,13 +148,13 @@ export const INITIAL_BOARD: BoardState = {
           id: "card-7",
           title: "Review accessibility focus rings",
           details: "Ensure keyboard drag-and-drop and form controls meet WCAG AA.",
-          assignee: "Nadia Cho",
+          assignee: "Unassigned",
         },
         {
           id: "card-8",
           title: "Validate keyboard navigation flow",
           details: "Confirm tab order across board controls and modal dialogs.",
-          assignee: "Maya Lin",
+          assignee: "Unassigned",
         },
       ],
     },
@@ -155,13 +167,13 @@ export const INITIAL_BOARD: BoardState = {
           id: "card-9",
           title: "Establish component tokens",
           details: "Document surface elevations, border radii, and type scale.",
-          assignee: "Marcus Cole",
+          assignee: "Unassigned",
         },
         {
           id: "card-10",
           title: "Finalize sprint kickoff roster",
           details: "Confirm owners across design, frontend, and QA streams.",
-          assignee: "Lucas Meyer",
+          assignee: "Unassigned",
         },
       ],
     },
@@ -219,6 +231,10 @@ export function boardReducer(
         title,
         details,
         assignee,
+        ...(action.priority ? { priority: action.priority } : {}),
+        ...(action.dueDate ? { dueDate: action.dueDate } : {}),
+        ...(action.labels?.length ? { labels: action.labels } : {}),
+        ...(action.projectId ? { projectId: action.projectId } : {}),
       };
 
       return {
@@ -246,7 +262,16 @@ export function boardReducer(
                   ...col,
                   cards: col.cards.map((card) =>
                     card.id === action.cardId
-                      ? { ...card, title, details, assignee }
+                      ? {
+                          ...card,
+                          title,
+                          details,
+                          assignee,
+                          ...(action.priority ? { priority: action.priority } : {}),
+                          ...(action.dueDate !== undefined ? { dueDate: action.dueDate } : {}),
+                          ...(action.labels ? { labels: action.labels } : {}),
+                          ...(action.projectId !== undefined ? { projectId: action.projectId } : {}),
+                        }
                       : card
                   ),
                 }
@@ -259,7 +284,16 @@ export function boardReducer(
       const existing = sourceCol?.cards.find((c) => c.id === action.cardId);
       if (!existing) return state;
 
-      const updatedCard: Card = { ...existing, title, details, assignee };
+      const updatedCard: Card = {
+        ...existing,
+        title,
+        details,
+        assignee,
+        ...(action.priority ? { priority: action.priority } : {}),
+        ...(action.dueDate !== undefined ? { dueDate: action.dueDate } : {}),
+        ...(action.labels ? { labels: action.labels } : {}),
+        ...(action.projectId !== undefined ? { projectId: action.projectId } : {}),
+      };
       return {
         columns: state.columns.map((col) => {
           if (col.id === action.columnId) {

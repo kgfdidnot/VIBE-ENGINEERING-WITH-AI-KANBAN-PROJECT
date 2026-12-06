@@ -9,12 +9,12 @@ import {
 } from "@dnd-kit/sortable";
 import { Pencil, Plus, X } from "lucide-react";
 import { ACCENT_VARS } from "@/lib/accents";
-import { TEAM_ROSTER, type BoardLayout, type Card, type Column } from "@/lib/kanban";
+import { type BoardLayout, type Card, type Column } from "@/lib/kanban";
 import { KanbanCard } from "./KanbanCard";
-import { PortraitAvatar } from "./PortraitAvatar";
 
 interface KanbanColumnProps {
   column: Column;
+  teamNames?: string[];
   layout: BoardLayout;
   isDropTarget?: boolean;
   highlightedMember: string | null;
@@ -31,6 +31,7 @@ interface KanbanColumnProps {
 
 export function KanbanColumn({
   column,
+  teamNames = [],
   layout,
   isDropTarget = false,
   highlightedMember,
@@ -278,11 +279,9 @@ export function KanbanColumn({
                 }}
               />
               <div className="space-y-1.5">
-                <input
-                  type="text"
-                  value={cardAssignee}
+                <select
+                  value={cardAssignee || "Unassigned"}
                   onChange={(e) => setCardAssignee(e.target.value)}
-                  placeholder="Responsible person"
                   aria-label="Responsible person"
                   className="w-full rounded-lg border px-2.5 py-1.5 text-xs focus:outline-2 focus:outline-[var(--accent-primary)]"
                   style={{
@@ -290,28 +289,12 @@ export function KanbanColumn({
                     borderColor: "var(--border-subtle)",
                     color: "var(--text-primary)",
                   }}
-                />
+                >
+                  <option value="Unassigned">Unassigned</option>
+                  {teamNames.filter((member) => member !== "Unassigned").map((member) => <option key={member} value={member}>{member}</option>)}
+                </select>
                 <div className="flex flex-wrap items-center gap-1">
-                  {TEAM_ROSTER.map((member) => {
-                    const selected = cardAssignee.trim() === member;
-                    return (
-                      <button
-                        key={member}
-                        type="button"
-                        onClick={() => setCardAssignee(member)}
-                        title={member}
-                        aria-label={`Select portrait ${member}`}
-                        className="rounded-full p-0.5 transition-transform hover:scale-110"
-                        style={
-                          selected
-                            ? { boxShadow: `0 0 0 2px ${accent.color}` }
-                            : undefined
-                        }
-                      >
-                        <PortraitAvatar name={member} size="sm" />
-                      </button>
-                    );
-                  })}
+                  <span className="text-[10px] text-[var(--text-muted)]">Choose yourself or leave unassigned.</span>
                 </div>
               </div>
               <div className="flex items-center justify-end gap-2 pt-0.5">
