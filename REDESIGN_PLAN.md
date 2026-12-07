@@ -1,10 +1,28 @@
 # ORISIS KANBAN redesign plan
 
-- [x] Phase 1 - Auth and brand: Supabase sign-in, sign-up with full name, email verification, password recovery/reset, ORISIS KANBAN brand, account email, and sign-out. Success: auth actions use Supabase and validate form input.
-- [x] Phase 2 - Workspace shell: responsive collapsible navigation, mobile drawer, top bar, search shortcut, theme control, notifications empty state, and profile menu. Success: navigation opens its view and mobile layout works.
-- [x] Phase 3 - Board and data views: persistent tasks with priority, due date, labels, and project links; persistent project CRUD; board-driven metrics, reports, calendar, and activity; shared workspace membership, email invitations, and owner-managed member roles. Success: workspace data uses Supabase RLS and invites can be accepted by the matching email account.
-- [ ] Phase 4 - Code verification: lint, unit tests, Playwright auth/mobile flows, and production build. Supabase database behavior still requires the SQL setup in the project dashboard.
+## Phase 1 — Inspect and map existing behavior
+- [x] Review app routes, styling, auth flows, Supabase access, board actions, and local Next.js guidance.
+- [x] Keep the existing component structure, schemas, routes, and Supabase workflows.
+- Success: design work stays within the current app and preserves its behavior.
 
-## Setup remaining
+## Phase 2 — Establish a consistent visual system
+- [x] Refine shared day/night colors, borders, shadows, focus states, and control sizing.
+- [x] Improve navigation hierarchy and enlarge the hamburger/menu controls.
+- Success: the workspace uses consistent theme-aware controls with visible keyboard focus.
 
-Run `supabase/schema.sql` in the Supabase SQL Editor, configure Auth email and redirect URLs, then verify registration, board persistence, and invitations with your project. Expanded notification preferences and a live notification feed remain outside this MVP.
+## Phase 3 — Polish the board and authentication experience
+- [x] Improve board, card, and workspace surfaces while preserving drag-and-drop and create/edit/delete flows.
+- [x] Add a restrained animated ambient background and glass-like auth card to sign-in, sign-up, recovery, reset, and verification states.
+- [x] Add a visible desktop workspace preview beside auth forms; keep the form focused on narrow screens.
+- [x] Add reduced-motion handling and mobile spacing refinements.
+- Success: existing auth and board flows remain wired to Supabase and current data operations.
+
+## Phase 4 — Verify
+- [x] `npm run lint` — passed.
+- [x] `npm test` — passed (16 tests across 2 files).
+- [x] `npm run test:e2e` — all 3 browser checks passed; the runner did not exit cleanly after browser teardown and was interrupted after the reported passes.
+- [x] `npm run build` — passed, including TypeScript and static route generation.
+- [ ] Verify live Supabase registration, recovery email, workspace data, and task persistence against the configured project.
+- Success: automated checks pass; live service behavior still needs verification in the project’s Supabase environment.
+
+The first auth background layers were hidden behind the page background. Their stacking order is corrected; desktop and mobile rendering were rechecked after the fix.

@@ -78,7 +78,7 @@ export function WorkspaceChrome({ activePage, onNavigate, userName, userEmail, w
     <div className={`workspace-app${collapsed ? " sidebar-collapsed" : ""}`} data-theme={theme}>
       {mobileOpen && <button className="mobile-scrim" aria-label="Close navigation" onClick={() => setMobileOpen(false)} />}
       <aside className={`workspace-sidebar${mobileOpen ? " mobile-open" : ""}`}>
-        <div className="sidebar-brand"><BrandMark size={34} />{!collapsed && <div className="sidebar-brand-copy"><b>ORISIS</b><span>KANBAN</span></div>}<button className="sidebar-collapse" title={collapsed ? "Expand sidebar" : "Collapse sidebar"} onClick={() => setCollapsed(!collapsed)}>{collapsed ? <Menu size={16} /> : <ChevronsLeft size={17} />}</button></div>
+        <div className="sidebar-brand"><BrandMark size={34} />{!collapsed && <div className="sidebar-brand-copy"><b>ORISIS</b><span>KANBAN</span></div>}<button className="sidebar-collapse" aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"} title={collapsed ? "Expand sidebar" : "Collapse sidebar"} onClick={() => setCollapsed(!collapsed)}>{collapsed ? <Menu size={21} strokeWidth={2.1} /> : <ChevronsLeft size={19} />}</button></div>
         <button className="workspace-switcher" onClick={() => setMenu(menu === "workspace" ? null : "workspace")}><span className="workspace-switcher-icon">O</span>{!collapsed && <><span className="workspace-switcher-copy"><b>{activeWorkspace?.name ?? "Workspace"}</b><small>{activeWorkspace?.role === "owner" ? "Owner" : "Member"}</small></span><ChevronDown size={15} /></>}</button>
         {menu === "workspace" && <div className="sidebar-popover"><strong>Switch workspace</strong>{workspaces.map((workspace) => <button className="workspace-option" key={workspace.id} aria-current={workspace.id === activeWorkspaceId ? "true" : undefined} onClick={() => { onWorkspaceChange(workspace.id); setMenu(null); }}>{workspace.name}<small>{workspace.role}</small></button>)}</div>}
         <nav className="sidebar-nav" aria-label="Workspace navigation">
@@ -90,7 +90,7 @@ export function WorkspaceChrome({ activePage, onNavigate, userName, userEmail, w
 
       <div className="workspace-main">
         <header className="workspace-topbar">
-          <div className="topbar-leading"><button className="mobile-menu-button" aria-label="Open navigation" onClick={() => setMobileOpen(true)}><Menu size={19} /></button><div className="breadcrumbs"><span>Workspace</span><b>/</b><strong>{activePage}</strong></div></div>
+          <div className="topbar-leading"><button className="mobile-menu-button" aria-label="Open navigation" aria-expanded={mobileOpen} onClick={() => setMobileOpen(true)}><Menu size={25} strokeWidth={2} /></button><div className="breadcrumbs"><span>Workspace</span><b>/</b><strong>{activePage}</strong></div></div>
           <div className="topbar-actions">
             <label className="global-search"><Search size={16} /><input ref={searchRef} aria-label="Search tasks" placeholder="Search tasks..." value={searchValue} onChange={(e) => onSearchChange(e.target.value)} /><kbd>/</kbd></label>
             <button className="icon-action" aria-label="Notifications" onClick={() => setMenu(menu === "notifications" ? null : "notifications")}><Bell size={17} /></button>

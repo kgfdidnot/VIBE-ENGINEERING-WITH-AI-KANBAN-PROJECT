@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import type { Session } from "@supabase/supabase-js";
-import { Eye, EyeOff, LockKeyhole, Mail, UserRound } from "lucide-react";
+import { ArrowRight, Check, Eye, EyeOff, LockKeyhole, Mail, UserRound } from "lucide-react";
 import { setRememberSession, supabase } from "@/lib/supabase";
 import { BrandMark } from "./BrandMark";
 import { KanbanBoard } from "./KanbanBoard";
@@ -169,7 +169,23 @@ export function AuthGate() {
 
   return (
     <main className="auth-page">
-      <section className="auth-card" aria-labelledby="auth-title">
+      <div className="auth-shell">
+        <aside className="auth-showcase" aria-label="ORISIS Kanban workspace preview">
+          <div className="showcase-kicker"><span className="showcase-kicker-dot" /> TEAM WORK, IN FOCUS</div>
+          <h2>Make room for<br /><span>great work.</span></h2>
+          <p className="showcase-description">A calmer way to turn team plans into steady, visible progress.</p>
+          <div className="showcase-board" aria-hidden="true">
+            <div className="showcase-board-top"><span><i /> PRODUCT LAUNCH</span><span className="showcase-board-menu">•••</span></div>
+            <h3>A clearer path from idea to done</h3>
+            <div className="showcase-progress"><span /></div>
+            <div className="showcase-board-meta"><span>3 of 5 tasks complete</span><span>60%</span></div>
+            <div className="showcase-task"><span className="showcase-task-check"><Check size={12} /></span><span>Finalize launch direction</span><small>DONE</small></div>
+            <div className="showcase-task"><span className="showcase-task-check pending" /><span>Review the first prototype</span><small>IN PROGRESS</small></div>
+            <div className="showcase-board-bottom"><span className="showcase-avatar">A</span><span>Shared progress, fewer loose ends</span><ArrowRight size={15} /></div>
+          </div>
+          <div className="showcase-note"><span className="showcase-note-line" /> Plan clearly. Move confidently.</div>
+        </aside>
+        <section key={mode} className="auth-card" aria-labelledby="auth-title">
         <div className="auth-brand"><BrandMark size={42} /><span><strong>ORISIS KANBAN</strong><small>Work smarter. Stay organized.</small></span></div>
         <div className="auth-heading"><h1 id="auth-title">{title}</h1><p>{description}</p></div>
         <form className="auth-form" onSubmit={handleSubmit}>
@@ -186,7 +202,8 @@ export function AuthGate() {
         </form>
         {mode === "verify" && <button type="button" className="auth-submit verify-resend" disabled={busy || !supabase} onClick={() => void resendVerification()}>{busy ? "Sending…" : "Resend verification email"}</button>}
         <div className="auth-switch">{mode === "signin" ? <>New to ORISIS? <button type="button" className="text-button" onClick={() => switchMode("signup")}>Create an account</button></> : mode === "signup" ? <>Already have an account? <button type="button" className="text-button" onClick={() => switchMode("signin")}>Sign in</button></> : <button type="button" className="text-button" onClick={() => switchMode("signin")}>Back to sign in</button>}</div>
-      </section>
+        </section>
+      </div>
       <p className="auth-footer">A calmer place to move work forward.</p>
     </main>
   );
