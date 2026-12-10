@@ -1,0 +1,8 @@
+{
+  "rewrites": [
+    {
+      "source": "/((?!_next/|api/|reset-password|.*\\..*).*)",
+      "destination": "/"
+    }
+  ]
+}
