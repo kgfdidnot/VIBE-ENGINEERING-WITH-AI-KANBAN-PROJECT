@@ -3,14 +3,16 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Activity, Bell, CalendarDays, ChevronDown, ChevronsLeft, CircleHelp,
-  ClipboardCheck, FolderKanban, LayoutDashboard, ListTodo, Menu, Moon,
-  Plus, Search, Settings2, Sun, UsersRound, ChartNoAxesColumnIncreasing,
+  ClipboardCheck, FolderKanban, LayoutDashboard, ListTodo, Menu,
+  Plus, Search, Settings2, UsersRound, ChartNoAxesColumnIncreasing,
 } from "lucide-react";
+import type { ResolvedTheme } from "@/lib/theme";
 import { BrandMark } from "./BrandMark";
 import { PortraitAvatar } from "./PortraitAvatar";
+import { ThemeToggle } from "./ThemeToggle";
 
 export type WorkspacePage = "Overview" | "My Tasks" | "Kanban Board" | "Projects" | "Calendar" | "Team" | "Activity" | "Reports" | "Settings" | "Help & Support";
-export type ThemeMode = "day" | "night";
+export type ThemeMode = ResolvedTheme;
 export interface WorkspaceOption { id: string; ownerId: string; name: string; role: string }
 
 const NAV_GROUPS = [
@@ -42,14 +44,14 @@ interface WorkspaceChromeProps {
   onWorkspaceChange: (workspaceId: string) => void;
   onSignOut: () => void;
   theme: ThemeMode;
-  onThemeChange: (theme: ThemeMode) => void;
+  onToggleTheme: (originElement: HTMLElement) => void;
   searchValue: string;
   onSearchChange: (value: string) => void;
   onCreateTask: () => void;
   children: ReactNode;
 }
 
-export function WorkspaceChrome({ activePage, onNavigate, userName, userEmail, workspaces, activeWorkspaceId, onWorkspaceChange, onSignOut, theme, onThemeChange, searchValue, onSearchChange, onCreateTask, children }: WorkspaceChromeProps) {
+export function WorkspaceChrome({ activePage, onNavigate, userName, userEmail, workspaces, activeWorkspaceId, onWorkspaceChange, onSignOut, theme, onToggleTheme, searchValue, onSearchChange, onCreateTask, children }: WorkspaceChromeProps) {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [menu, setMenu] = useState<"workspace" | "profile" | "notifications" | null>(null);
@@ -94,7 +96,7 @@ export function WorkspaceChrome({ activePage, onNavigate, userName, userEmail, w
           <div className="topbar-actions">
             <label className="global-search"><Search size={16} /><input ref={searchRef} aria-label="Search tasks" placeholder="Search tasks..." value={searchValue} onChange={(e) => onSearchChange(e.target.value)} /><kbd>/</kbd></label>
             <button className="icon-action" aria-label="Notifications" onClick={() => setMenu(menu === "notifications" ? null : "notifications")}><Bell size={17} /></button>
-            <button className="icon-action" aria-label={theme === "night" ? "Switch to light theme" : "Switch to dark theme"} onClick={() => onThemeChange(theme === "night" ? "day" : "night")}>{theme === "night" ? <Sun size={17} /> : <Moon size={17} />}</button>
+            <ThemeToggle theme={theme} onToggle={onToggleTheme} className="icon-action" />
             <button className="create-task-button" onClick={onCreateTask}><Plus size={16} /><span>New task</span></button>
           </div>
           {menu === "notifications" && <div className="notification-popover"><b>You’re all caught up</b><span>New activity will appear here.</span></div>}
@@ -104,5 +106,3 @@ export function WorkspaceChrome({ activePage, onNavigate, userName, userEmail, w
     </div>
   );
 }
-
-

@@ -147,7 +147,7 @@ export function KanbanColumn({
             type="button"
             onClick={startRenaming}
             aria-label={`Rename column ${column.title}`}
-            className="group/title flex min-w-0 flex-1 items-center gap-2 rounded-lg px-1.5 py-1 text-left transition-colors hover:bg-black/5 dark:hover:bg-white/5"
+            className="group/title flex min-w-0 flex-1 items-center gap-2 rounded-lg px-1.5 py-1 text-left transition-colors hover:bg-[var(--bg-hover-subtle)]"
           >
             <span
               className="h-2.5 w-2.5 shrink-0 rounded-full"
@@ -171,7 +171,7 @@ export function KanbanColumn({
               type="button"
               onClick={() => setIsAdding(true)}
               aria-label={`Add card to ${column.title}`}
-              className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors hover:bg-black/5 dark:hover:bg-white/5"
+              className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors hover:bg-[var(--bg-hover-subtle)]"
               style={{
                 borderColor: "var(--border-subtle)",
                 color: "var(--text-secondary)",
@@ -301,7 +301,7 @@ export function KanbanColumn({
                 <button
                   type="button"
                   onClick={resetAddForm}
-                  className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors hover:bg-black/5 dark:hover:bg-white/5"
+                  className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors hover:bg-[var(--bg-hover-subtle)]"
                   style={{ color: "var(--text-muted)" }}
                 >
                   <X className="h-3.5 w-3.5" />
@@ -309,8 +309,8 @@ export function KanbanColumn({
                 </button>
                 <button
                   type="submit"
-                  className="rounded-lg px-3 py-1.5 text-xs font-semibold text-white shadow-xs transition-opacity hover:opacity-90"
-                  style={{ backgroundColor: accent.color }}
+                  className="rounded-lg px-3 py-1.5 text-xs font-semibold shadow-xs transition-opacity hover:opacity-90"
+                  style={{ backgroundColor: accent.color, color: "var(--accent-on)" }}
                 >
                   Add card
                 </button>
@@ -321,7 +321,7 @@ export function KanbanColumn({
               type="button"
               onClick={() => setIsAdding(true)}
               aria-label={`Add card to ${column.title}`}
-              className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed py-2 text-xs font-semibold transition-all hover:border-[var(--border-strong)] hover:bg-black/5 dark:hover:bg-white/5"
+              className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed py-2 text-xs font-semibold transition-all hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover-subtle)]"
               style={{
                 borderColor: "var(--border-subtle)",
                 color: "var(--text-secondary)",

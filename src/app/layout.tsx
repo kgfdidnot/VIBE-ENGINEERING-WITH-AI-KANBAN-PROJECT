@@ -1,4 +1,7 @@
 import type { Metadata } from "next";
+import { NightSky } from "@/components/NightSky";
+import { ThemeProvider } from "@/components/ThemeProvider";
+import { THEME_COLOR_NIGHT, THEME_INIT_SCRIPT } from "@/lib/theme";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -12,8 +15,17 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className="h-full antialiased">
-      <body className="min-h-full">{children}</body>
+    <html lang="en" className="h-full antialiased" suppressHydrationWarning>
+      <head>
+        <meta name="theme-color" content={THEME_COLOR_NIGHT} />
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+      </head>
+      <body className="min-h-full">
+        <ThemeProvider>
+          <NightSky />
+          {children}
+        </ThemeProvider>
+      </body>
     </html>
   );
 }

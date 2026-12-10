@@ -6,6 +6,8 @@ import { ArrowRight, Check, Eye, EyeOff, LockKeyhole, Mail, UserRound } from "lu
 import { setRememberSession, supabase } from "@/lib/supabase";
 import { BrandMark } from "./BrandMark";
 import { KanbanBoard } from "./KanbanBoard";
+import { ThemeToggle } from "./ThemeToggle";
+import { useTheme } from "./ThemeProvider";
 import type { WorkspaceOption } from "./WorkspaceChrome";
 
 type AuthMode = "signin" | "signup" | "forgot" | "reset" | "verify";
@@ -27,6 +29,7 @@ export function AuthGate() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const { resolvedTheme, toggleTheme } = useTheme();
 
   useEffect(() => {
     if (!supabase) return;
@@ -169,6 +172,9 @@ export function AuthGate() {
 
   return (
     <main className="auth-page">
+      <div className="auth-theme-corner">
+        <ThemeToggle theme={resolvedTheme} onToggle={(origin) => toggleTheme({ originElement: origin })} />
+      </div>
       <div className="auth-shell">
         <aside className="auth-showcase" aria-label="ORISIS Kanban workspace preview">
           <div className="showcase-kicker"><span className="showcase-kicker-dot" /> TEAM WORK, IN FOCUS</div>

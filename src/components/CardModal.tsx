@@ -63,7 +63,8 @@ export function CardModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-xs"
+      style={{ backgroundColor: "var(--surface-overlay)" }}
       onClick={onClose}
       role="presentation"
     >
@@ -99,7 +100,7 @@ export function CardModal({
             type="button"
             onClick={onClose}
             aria-label="Close modal"
-            className="rounded-lg p-1.5 transition-colors hover:bg-black/5 dark:hover:bg-white/5"
+            className="rounded-lg p-1.5 transition-colors hover:bg-[var(--bg-hover-subtle)]"
             style={{ color: "var(--text-muted)" }}
           >
             <X className="h-4 w-4" />
@@ -290,7 +291,7 @@ export function CardModal({
               <button
                 type="button"
                 onClick={onClose}
-                className="rounded-xl border px-4 py-2 text-xs font-semibold transition-colors hover:bg-black/5 dark:hover:bg-white/5"
+                className="rounded-xl border px-4 py-2 text-xs font-semibold transition-colors hover:bg-[var(--bg-hover-subtle)]"
                 style={{
                   borderColor: "var(--border-subtle)",
                   color: "var(--text-secondary)",
@@ -300,8 +301,8 @@ export function CardModal({
               </button>
               <button
                 type="submit"
-                className="rounded-xl px-4 py-2 text-xs font-semibold text-white shadow-sm transition-opacity hover:opacity-90"
-                style={{ backgroundColor: "var(--accent-primary)" }}
+                className="rounded-xl px-4 py-2 text-xs font-semibold shadow-sm transition-opacity hover:opacity-90"
+                style={{ backgroundColor: "var(--accent-primary)", color: "var(--accent-on)" }}
               >
                 {mode === "create" ? "Create task" : "Save changes"}
               </button>

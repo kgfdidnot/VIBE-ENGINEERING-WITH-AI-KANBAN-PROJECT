@@ -18,8 +18,10 @@ import { supabase } from "@/lib/supabase";
 import { CardModal } from "./CardModal";
 import { KanbanCard } from "./KanbanCard";
 import { KanbanColumn } from "./KanbanColumn";
-import { WorkspaceChrome, type WorkspaceOption, type WorkspacePage, type ThemeMode } from "./WorkspaceChrome";
+import { WorkspaceChrome, type WorkspaceOption, type WorkspacePage } from "./WorkspaceChrome";
 import { PortraitAvatar } from "./PortraitAvatar";
+import { useTheme } from "./ThemeProvider";
+import type { ThemePreference } from "@/lib/theme";
 
 interface KanbanBoardProps {
   userId?: string;
@@ -60,7 +62,7 @@ export function KanbanBoard({ userId, boardOwnerId = userId, workspaceId = "", w
   const [teamError, setTeamError] = useState("");
   const [boardReady, setBoardReady] = useState(!boardOwnerId);
   const [saveError, setSaveError] = useState("");
-  const [theme, setTheme] = useState<ThemeMode>("night");
+  const { preference: themePreference, resolvedTheme: theme, setPreference: setThemePreference, toggleTheme } = useTheme();
   const [layout, setLayout] = useState<BoardLayout>("horizontal");
   const [page, setPage] = useState<WorkspacePage>("Overview");
   const [search, setSearch] = useState("");
@@ -139,12 +141,6 @@ export function KanbanBoard({ userId, boardOwnerId = userId, workspaceId = "", w
     })();
     return () => { active = false; };
   }, [page, workspaceId, workspaces]);
-
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-    document.documentElement.classList.toggle("dark", theme === "night");
-    window.localStorage.setItem("orisis-theme", theme);
-  }, [theme]);
 
   function columnForCard(cardId: string) {
     return board.columns.find((column) => column.cards.some((card) => card.id === cardId))?.id ?? null;
@@ -248,7 +244,7 @@ export function KanbanBoard({ userId, boardOwnerId = userId, workspaceId = "", w
   const createTask = () => setModal({ mode: "create", columnId: board.columns[0]?.id ?? "col-backlog" });
 
   return (
-    <WorkspaceChrome activePage={page} onNavigate={setPage} userName={userName} userEmail={userEmail} workspaces={workspaces} activeWorkspaceId={workspaceId} onWorkspaceChange={onWorkspaceChange} onSignOut={onSignOut} theme={theme} onThemeChange={setTheme} searchValue={search} onSearchChange={setSearch} onCreateTask={createTask}>
+    <WorkspaceChrome activePage={page} onNavigate={setPage} userName={userName} userEmail={userEmail} workspaces={workspaces} activeWorkspaceId={workspaceId} onWorkspaceChange={onWorkspaceChange} onSignOut={onSignOut} theme={theme} onToggleTheme={(origin) => toggleTheme({ originElement: origin })} searchValue={search} onSearchChange={setSearch} onCreateTask={createTask}>
       {saveError && <p role="status" className="save-error">{saveError}</p>}
       {page === "Overview" && <OverviewPage userName={userName || userEmail.split("@")[0]} total={totalTasks} done={doneTasks} pending={totalTasks - doneTasks} completion={completion} columns={board.columns.map((column) => ({ title: column.title, count: column.cards.length }))} projects={projects} cards={allCards} activities={activities} />}
       {page === "Kanban Board" && <section>
@@ -266,7 +262,7 @@ export function KanbanBoard({ userId, boardOwnerId = userId, workspaceId = "", w
       {page === "Team" && <TeamPage currentUserId={userId ?? ""} role={workspaces.find((workspace) => workspace.id === workspaceId)?.role ?? "owner"} members={workspaceMembers} invites={workspaceInvites} ready={teamReady} error={teamError} message={inviteMessage} inviteEmail={inviteEmail} inviteRole={inviteRole} onInviteEmail={setInviteEmail} onInviteRole={setInviteRole} onInvite={sendWorkspaceInvite} onRoleChange={changeMemberRole} onRemoveMember={removeWorkspaceMember} onCancelInvite={cancelWorkspaceInvite} />}
       {page === "Activity" && <ActivityPage activities={activities} />}
       {page === "Reports" && <ReportsPage columns={board.columns.map((column) => ({ title: column.title, count: column.cards.length }))} total={totalTasks} completion={completion} />}
-      {page === "Settings" && <SettingsPage theme={theme} onThemeChange={setTheme} name={userName} email={userEmail} />}
+      {page === "Settings" && <SettingsPage themePreference={themePreference} onThemePreferenceChange={(next, origin) => setThemePreference(next, { originElement: origin })} name={userName} email={userEmail} />}
       {page === "Help & Support" && <HelpPage />}
 
       {modal && <CardModal mode={modal.mode} columns={board.columns} projects={projects} initialColumnId={modal.columnId} card={modal.mode === "edit" ? modal.card : undefined} teamNames={assigneeChoices.length ? assigneeChoices : ["Unassigned"]} onClose={() => setModal(null)} onSave={({ title, details, assignee, targetColumnId, priority, dueDate, labels, projectId }) => { if (modal.mode === "create") { dispatch({ type: "ADD_CARD", columnId: targetColumnId, title, details, assignee, priority, dueDate, labels, projectId, id: createCardId() }); recordActivity(`Created task “${title}”`); } else { dispatch({ type: "UPDATE_CARD", columnId: modal.columnId, cardId: modal.card.id, targetColumnId, title, details, assignee, priority, dueDate, labels, projectId }); recordActivity(`Updated task “${title}”`); } setModal(null); }} onDelete={modal.mode === "edit" ? () => { if (deleteCard(modal.columnId, modal.card.id)) setModal(null); } : undefined} />}
@@ -283,7 +279,7 @@ function OverviewPage({ userName, total, done, pending, completion, columns, pro
   const deadlines = [...cards.filter((card) => card.dueDate).map((card) => ({ id: card.id, title: card.title, date: card.dueDate! })), ...projects.filter((project) => project.deadline).map((project) => ({ id: project.id, title: project.name, date: project.deadline }))].sort((a, b) => a.date.localeCompare(b.date)).slice(0, 4);
   return <><PageHeading title={`Welcome back, ${userName}`} subtitle="Here's what's happening with your workspace." />
     <div className="dashboard-grid"><StatCard label="Total projects" value={projects.length} icon={<FolderKanban size={16}/>} /><StatCard label="Total tasks" value={total} icon={<ListTodo size={16}/>} /><StatCard label="Completed tasks" value={done} icon={<Check size={16}/>} /><StatCard label="Pending tasks" value={pending} icon={<Activity size={16}/>} /></div>
-    <div className="dashboard-panels"><section className="dashboard-panel"><h2 className="panel-title">Task completion <small>{completion}% complete</small></h2><div className="progress-track"><div className="progress-fill" style={{ width: `${completion}%` }} /></div><div className="status-summary" style={{ marginTop: 20 }}>{columns.map((column, index) => <div className="status-row" key={column.title}><i className="status-dot" style={{ background: ["#9299a8", "#7865f5", "#a78bfa", "#f59e0b", "#22c55e"][index] }} /><span>{column.title}</span><b>{column.count}</b></div>)}</div></section>
+    <div className="dashboard-panels"><section className="dashboard-panel"><h2 className="panel-title">Task completion <small>{completion}% complete</small></h2><div className="progress-track"><div className="progress-fill" style={{ width: `${completion}%` }} /></div><div className="status-summary" style={{ marginTop: 20 }}>{columns.map((column, index) => <div className="status-row" key={column.title}><i className="status-dot" style={{ background: ["var(--text-muted)", "var(--accent-primary)", "var(--accent-secondary)", "var(--warning)", "var(--accent-tertiary)"][index] }} /><span>{column.title}</span><b>{column.count}</b></div>)}</div></section>
       <section className="dashboard-panel"><h2 className="panel-title">Projects <small>{projects.length} total</small></h2>{projects.length ? projects.slice(0, 4).map((project) => <ProjectLine key={project.id} project={project} taskCount={cards.filter((card) => card.projectId === project.id).length} />) : <div className="inline-empty"><div className="empty-icon"><FolderKanban size={18}/></div><strong>No projects yet</strong><span>Create a project to start tracking delivery dates and progress.</span></div>}</section></div>
     <div className="dashboard-panels"><section className="dashboard-panel"><h2 className="panel-title">Upcoming deadlines</h2>{deadlines.length ? deadlines.map((item) => <div className="project-line" key={item.id}><CalendarDays size={14} className="calendar-icon"/><span>{item.title}</span><small>{new Date(`${item.date}T12:00:00`).toLocaleDateString()}</small></div>) : <div className="inline-empty"><strong>No deadlines scheduled</strong><span>Add a due date to a task or a deadline to a project.</span></div>}</section><section className="dashboard-panel"><h2 className="panel-title">Recent activity</h2>{activities.length ? activities.slice(0, 4).map((event) => <ActivityLine key={event.id} event={event}/>) : <div className="inline-empty"><Activity size={17} color="var(--text-muted)"/><strong>No activity recorded</strong><span>Changes to tasks and projects will appear here.</span></div>}</section></div>
   </>;
@@ -315,7 +311,7 @@ function TeamPage({ currentUserId, role, members, invites, ready, error, message
   </>;
 }
 function ReportsPage({ columns, total, completion }: { columns: { title: string; count: number }[]; total: number; completion: number }) { return <><PageHeading title="Reports" subtitle="A live summary based on tasks in your board."/><div className="reports-layout"><section className="dashboard-panel"><h2 className="panel-title">Completion rate</h2><strong className="report-number">{completion}%</strong><p className="settings-note">{total} total task{total === 1 ? "" : "s"}</p><div className="progress-track"><div className="progress-fill" style={{ width: `${completion}%` }}/></div></section><section className="dashboard-panel"><h2 className="panel-title">Tasks by status</h2><div className="status-summary">{columns.map((column) => <div className="status-row" key={column.title}><span>{column.title}</span><b>{column.count}</b></div>)}</div></section></div></>; }
-function SettingsPage({ theme, onThemeChange, name, email }: { theme: ThemeMode; onThemeChange: (theme: ThemeMode) => void; name: string; email: string }) { return <><PageHeading title="Settings" subtitle="Manage your account and workspace preferences."/><section className="settings-section"><h2>My profile</h2><div className="settings-row"><span>Name</span><strong>{name || email.split("@")[0]}</strong></div><div className="settings-row"><span>Email</span><strong>{email}</strong></div></section><section className="settings-section"><h2>Appearance</h2><div className="settings-row"><span>Color theme</span><div className="theme-choice"><button aria-pressed={theme === "night"} onClick={() => onThemeChange("night")}>Dark</button><button aria-pressed={theme === "day"} onClick={() => onThemeChange("day")}>Light</button></div></div></section><section className="settings-section"><h2>Security</h2><p className="settings-note">Sign-in and password recovery are managed securely by Supabase Auth.</p></section></>; }
+function SettingsPage({ themePreference, onThemePreferenceChange, name, email }: { themePreference: ThemePreference; onThemePreferenceChange: (theme: ThemePreference, origin?: HTMLElement) => void; name: string; email: string }) { return <><PageHeading title="Settings" subtitle="Manage your account and workspace preferences."/><section className="settings-section"><h2>My profile</h2><div className="settings-row"><span>Name</span><strong>{name || email.split("@")[0]}</strong></div><div className="settings-row"><span>Email</span><strong>{email}</strong></div></section><section className="settings-section"><h2>Appearance</h2><div className="settings-row"><span>Color theme</span><div className="theme-choice" role="group" aria-label="Color theme"><button type="button" aria-pressed={themePreference === "light"} onClick={(event) => onThemePreferenceChange("light", event.currentTarget)}>Light</button><button type="button" aria-pressed={themePreference === "dark"} onClick={(event) => onThemePreferenceChange("dark", event.currentTarget)}>Dark</button><button type="button" aria-pressed={themePreference === "system"} onClick={(event) => onThemePreferenceChange("system", event.currentTarget)}>System</button></div></div></section><section className="settings-section"><h2>Security</h2><p className="settings-note">Sign-in and password recovery are managed securely by Supabase Auth.</p></section></>; }
 function HelpPage() { return <><PageHeading title="Help & Support" subtitle="A few quick notes to help you get started."/><div className="help-grid"><article className="dashboard-panel"><h2 className="panel-title">Moving tasks</h2><p className="settings-note">Drag cards between columns. Select a card to edit its title, details, and assignee.</p></article><article className="dashboard-panel"><h2 className="panel-title">Saving your work</h2><p className="settings-note">Your board saves to your private Supabase account. If you see a save error, confirm the database setup SQL has been run.</p></article></div></>; }
 function EmptyPage({ icon, title, text, action }: { icon: React.ReactNode; title: string; text: string; action?: React.ReactNode }) { return <div className="empty-page-card"><div><div className="empty-icon" style={{ margin: "auto" }}>{icon}</div><h2>{title}</h2><p>{text}</p>{action && <div style={{ marginTop: 16 }}>{action}</div>}</div></div>; }
 function ProjectLine({ project, taskCount }: { project: Project; taskCount: number }) { return <div className="project-line"><span className="project-color-dot"/><span>{project.name}</span><small>{taskCount} tasks</small></div>; }
