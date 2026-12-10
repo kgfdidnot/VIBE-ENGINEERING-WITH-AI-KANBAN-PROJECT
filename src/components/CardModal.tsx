@@ -121,7 +121,6 @@ export function CardModal({
               onChange={(e) => setTitle(e.target.value)}
               placeholder="Enter task title"
               required
-              autoFocus
               data-autofocus
               className="w-full rounded-xl border px-3.5 py-2.5 text-sm font-medium focus:outline-2 focus:outline-[var(--accent-primary)]"
               style={{

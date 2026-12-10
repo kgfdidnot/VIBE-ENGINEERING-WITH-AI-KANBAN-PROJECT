@@ -2,9 +2,13 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { KanbanBoard } from "./KanbanBoard";
+import { ToastProvider } from "./ToastProvider";
 
 describe("ORISIS workspace", () => {
-  beforeEach(() => vi.restoreAllMocks());
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    window.localStorage.clear();
+  });
 
   it("shows a branded responsive shell and metrics based on the real board state", () => {
     render(<KanbanBoard userEmail="haris@example.com" userName="Haris" />);
@@ -81,5 +85,34 @@ describe("ORISIS workspace", () => {
     await user.click(screen.getByRole("button", { name: "Delete card Release notes approved" }));
     expect(window.confirm).toHaveBeenCalled();
     expect(screen.queryByText("Release notes approved")).not.toBeInTheDocument();
+  });
+
+  it("supports Light, Dark, and System theme choices in Settings and modal Escape focus return", async () => {
+    const user = userEvent.setup();
+    render(
+      <ToastProvider>
+        <KanbanBoard userEmail="haris@example.com" userName="Haris" />
+      </ToastProvider>
+    );
+
+    const newTaskButton = screen.getByRole("button", { name: "New task" });
+    newTaskButton.focus();
+    await user.click(newTaskButton);
+    expect(screen.getByRole("dialog", { name: "New Task" })).toBeInTheDocument();
+
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "New Task" })).not.toBeInTheDocument();
+    expect(newTaskButton).toHaveFocus();
+
+    await user.click(screen.getByRole("button", { name: "Settings" }));
+    await user.click(screen.getByRole("button", { name: "Light" }));
+    expect(document.documentElement.dataset.theme).toBe("day");
+    expect(screen.getByRole("button", { name: "Light" })).toHaveAttribute("aria-pressed", "true");
+
+    await user.click(screen.getByRole("button", { name: "Dark" }));
+    expect(document.documentElement.dataset.theme).toBe("night");
+
+    await user.click(screen.getByRole("button", { name: "System" }));
+    expect(screen.getByRole("button", { name: "System" })).toHaveAttribute("aria-pressed", "true");
   });
 });
