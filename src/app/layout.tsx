@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { NightSky } from "@/components/NightSky";
 import { ThemeProvider } from "@/components/ThemeProvider";
+import { ToastProvider } from "@/components/ToastProvider";
 import { THEME_COLOR_NIGHT, THEME_INIT_SCRIPT } from "@/lib/theme";
 import "./globals.css";
 
@@ -22,8 +23,10 @@ export default function RootLayout({
       </head>
       <body className="min-h-full">
         <ThemeProvider>
-          <NightSky />
-          {children}
+          <ToastProvider>
+            <NightSky />
+            {children}
+          </ToastProvider>
         </ThemeProvider>
       </body>
     </html>

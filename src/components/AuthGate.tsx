@@ -11,6 +11,7 @@ import { BrandMark } from "./BrandMark";
 import { KanbanBoard } from "./KanbanBoard";
 import { ThemeToggle } from "./ThemeToggle";
 import { useTheme } from "./ThemeProvider";
+import { useSpotlight } from "@/lib/useSpotlight";
 import type { WorkspaceOption } from "./WorkspaceChrome";
 
 export type AuthMode = "signin" | "signup" | "forgot" | "reset" | "verify";
@@ -115,6 +116,7 @@ export function AuthGate({ initialMode = "signin" }: AuthGateProps) {
   const [tabHidden, setTabHidden] = useState(false);
   const submittingRef = useRef(false);
   const { resolvedTheme, toggleTheme } = useTheme();
+  const spotlight = useSpotlight<HTMLElement>();
   const baseId = useId();
 
   useEffect(() => {
@@ -462,7 +464,12 @@ export function AuthGate({ initialMode = "signin" }: AuthGateProps) {
           <div className="showcase-note"><span className="showcase-note-line" /> Plan clearly. Move confidently.</div>
         </aside>
 
-        <section className="auth-card" aria-labelledby="auth-title">
+        <section
+          className="auth-card spotlight-surface"
+          aria-labelledby="auth-title"
+          onPointerMove={spotlight.onPointerMove}
+          onPointerLeave={spotlight.onPointerLeave}
+        >
           <div className="auth-brand">
             <BrandMark size={42} />
             <span>

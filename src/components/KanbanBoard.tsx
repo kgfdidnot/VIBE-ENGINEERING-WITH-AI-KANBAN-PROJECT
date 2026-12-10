@@ -3,8 +3,8 @@
 import { useEffect, useId, useMemo, useReducer, useRef, useState } from "react";
 import {
   DndContext, DragOverlay, KeyboardSensor, PointerSensor, closestCorners,
-  pointerWithin, useSensor, useSensors, type CollisionDetection,
-  type DragEndEvent, type DragOverEvent, type DragStartEvent,
+  defaultDropAnimationSideEffects, pointerWithin, useSensor, useSensors,
+  type CollisionDetection, type DragEndEvent, type DragOverEvent, type DragStartEvent, type DropAnimation,
 } from "@dnd-kit/core";
 import { sortableKeyboardCoordinates } from "@dnd-kit/sortable";
 import {
@@ -21,7 +21,10 @@ import { KanbanColumn } from "./KanbanColumn";
 import { WorkspaceChrome, type WorkspaceOption, type WorkspacePage } from "./WorkspaceChrome";
 import { PortraitAvatar } from "./PortraitAvatar";
 import { useTheme } from "./ThemeProvider";
+import { useToast } from "./ToastProvider";
 import type { ThemePreference } from "@/lib/theme";
+import { useModalBehavior } from "@/lib/useModalBehavior";
+import { useSpotlight } from "@/lib/useSpotlight";
 
 interface KanbanBoardProps {
   userId?: string;
@@ -39,6 +42,14 @@ type ActivityEvent = { id: string; summary: string; at: string };
 interface WorkspaceMember { user_id: string; role: string; joined_at: string; profiles: { email: string; full_name: string } }
 interface WorkspaceInvite { id: string; invited_email: string; role: string; created_at: string }
 const OLD_SAMPLE_ASSIGNEES = new Set(["Maya Lin", "Devon Brooks", "Priya Nair", "Lucas Meyer", "Elena Vance", "Samir Patel", "Nadia Cho", "Marcus Cole"]);
+
+const dropAnimation: DropAnimation = {
+  duration: 240,
+  easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+  sideEffects: defaultDropAnimationSideEffects({
+    styles: { active: { opacity: "0.45" } },
+  }),
+};
 
 const collisionDetection: CollisionDetection = (args) => {
   const hits = pointerWithin(args);
@@ -63,6 +74,7 @@ export function KanbanBoard({ userId, boardOwnerId = userId, workspaceId = "", w
   const [boardReady, setBoardReady] = useState(!boardOwnerId);
   const [saveError, setSaveError] = useState("");
   const { preference: themePreference, resolvedTheme: theme, setPreference: setThemePreference, toggleTheme } = useTheme();
+  const { pushToast } = useToast();
   const [layout, setLayout] = useState<BoardLayout>("horizontal");
   const [page, setPage] = useState<WorkspacePage>("Overview");
   const [search, setSearch] = useState("");
@@ -70,7 +82,9 @@ export function KanbanBoard({ userId, boardOwnerId = userId, workspaceId = "", w
   const [projectForm, setProjectForm] = useState<ProjectForm | null>(null);
   const [activeDrag, setActiveDrag] = useState<{ card: Card; columnId: string; accent: AccentColor } | null>(null);
   const [overColumnId, setOverColumnId] = useState<string | null>(null);
+  const [justDroppedCardId, setJustDroppedCardId] = useState<string | null>(null);
   const lastDragEndRef = useRef(0);
+  const settledTimerRef = useRef<number | null>(null);
   const dndId = useId();
   const members = useMemo(() => getTeamMembers(board.columns), [board.columns]);
   const allCards = useMemo(() => board.columns.flatMap((column) => column.cards.map((card) => ({ ...card, columnId: column.id, columnTitle: column.title }))), [board.columns]);
@@ -110,11 +124,17 @@ export function KanbanBoard({ userId, boardOwnerId = userId, workspaceId = "", w
     if (!boardOwnerId || !client || !boardReady) return;
     const timer = window.setTimeout(() => {
       void client.from("user_boards").upsert({ owner_id: boardOwnerId, board: { ...board, projects, activities }, updated_at: new Date().toISOString() }).then(({ error }) => {
-        setSaveError(error ? `Could not save changes: ${error.message}` : "");
+        if (error) {
+          const msg = `Could not save changes: ${error.message}`;
+          setSaveError(msg);
+          pushToast({ message: msg, variant: "error" });
+        } else {
+          setSaveError("");
+        }
       });
     }, 350);
     return () => window.clearTimeout(timer);
-  }, [board, projects, activities, boardReady, boardOwnerId]);
+  }, [board, projects, activities, boardReady, boardOwnerId, pushToast]);
 
   useEffect(() => {
     const client = supabase;
@@ -141,6 +161,14 @@ export function KanbanBoard({ userId, boardOwnerId = userId, workspaceId = "", w
     })();
     return () => { active = false; };
   }, [page, workspaceId, workspaces]);
+
+  useEffect(() => {
+    return () => {
+      if (settledTimerRef.current !== null) {
+        window.clearTimeout(settledTimerRef.current);
+      }
+    };
+  }, []);
 
   function columnForCard(cardId: string) {
     return board.columns.find((column) => column.cards.some((card) => card.id === cardId))?.id ?? null;
@@ -169,6 +197,9 @@ export function KanbanBoard({ userId, boardOwnerId = userId, workspaceId = "", w
       const from = columnForCard(cardId);
       const to = board.columns.find((column) => column.id === overId)?.id ?? columnForCard(overId);
       dispatch({ type: "MOVE_CARD", activeId: cardId, overId });
+      setJustDroppedCardId(cardId);
+      if (settledTimerRef.current !== null) window.clearTimeout(settledTimerRef.current);
+      settledTimerRef.current = window.setTimeout(() => setJustDroppedCardId(null), 420);
       if (title && from && to && from !== to) recordActivity(`Moved “${title}” to ${board.columns.find((column) => column.id === to)?.title ?? "another column"}`);
     }
   }
@@ -179,7 +210,10 @@ export function KanbanBoard({ userId, boardOwnerId = userId, workspaceId = "", w
     const title = board.columns.find((column) => column.id === columnId)?.cards.find((card) => card.id === cardId)?.title;
     if (window.confirm("Delete this task? This cannot be undone.")) {
       dispatch({ type: "DELETE_CARD", columnId, cardId });
-      if (title) recordActivity(`Deleted task “${title}”`);
+      if (title) {
+        recordActivity(`Deleted task “${title}”`);
+        pushToast({ message: `Deleted task “${title}”`, variant: "info" });
+      }
       return true;
     }
     return false;
@@ -208,7 +242,9 @@ export function KanbanBoard({ userId, boardOwnerId = userId, workspaceId = "", w
       return;
     }
     setWorkspaceInvites((current) => [data as WorkspaceInvite, ...current]);
-    setInviteMessage(`Invitation email sent to ${targetEmail}.`);
+    const sentMsg = `Invitation email sent to ${targetEmail}.`;
+    setInviteMessage(sentMsg);
+    pushToast({ message: sentMsg, variant: "success" });
     setInviteEmail("");
   }
   async function changeMemberRole(memberId: string, role: "admin" | "member") {
@@ -232,9 +268,12 @@ export function KanbanBoard({ userId, boardOwnerId = userId, workspaceId = "", w
   function saveProject(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!projectForm?.name.trim()) return;
+    const isEdit = Boolean(projectForm.id);
     const project: Project = { ...projectForm, id: projectForm.id ?? crypto.randomUUID() };
-    setProjects((current) => projectForm.id ? current.map((item) => item.id === project.id ? project : item) : [...current, project]);
-    recordActivity(`${projectForm.id ? "Updated" : "Created"} project “${project.name}”`);
+    setProjects((current) => isEdit ? current.map((item) => item.id === project.id ? project : item) : [...current, project]);
+    const actionLabel = `${isEdit ? "Updated" : "Created"} project “${project.name}”`;
+    recordActivity(actionLabel);
+    pushToast({ message: actionLabel, variant: "success" });
     setProjectForm(null);
   }
 
@@ -251,9 +290,9 @@ export function KanbanBoard({ userId, boardOwnerId = userId, workspaceId = "", w
         <div className="board-toolbar"><div><h1>Kanban Board</h1><p>Move work forward, one task at a time.</p></div><div className="board-layout-toggle"><button type="button" aria-pressed={layout === "horizontal"} onClick={() => setLayout("horizontal")}>Board</button><button type="button" aria-pressed={layout === "vertical"} onClick={() => setLayout("vertical")}>List</button></div></div>
         <DndContext id={dndId} sensors={sensors} collisionDetection={collisionDetection} onDragStart={handleDragStart} onDragOver={handleDragOver} onDragEnd={handleDragEnd} onDragCancel={() => { setActiveDrag(null); setOverColumnId(null); }}>
           <div data-testid="board-columns" className={layout === "vertical" ? "flex flex-col gap-3" : "grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-5"}>
-            {visibleBoard.columns.map((column) => <KanbanColumn key={column.id} column={column} teamNames={assigneeChoices} layout={layout} isDropTarget={activeDrag !== null && overColumnId === column.id && activeDrag.columnId !== column.id} highlightedMember={null} onRenameColumn={(columnId, title) => { dispatch({ type: "RENAME_COLUMN", columnId, title }); recordActivity(`Renamed a board column to “${title}”`); }} onAddCard={(columnId, title, details, assignee) => { dispatch({ type: "ADD_CARD", columnId, title, details, assignee }); recordActivity(`Created task “${title}”`); }} onEditCard={openEdit} onDeleteCard={deleteCard} />)}
+            {visibleBoard.columns.map((column) => <KanbanColumn key={column.id} column={column} teamNames={assigneeChoices} layout={layout} isDropTarget={activeDrag !== null && overColumnId === column.id && activeDrag.columnId !== column.id} justDroppedCardId={justDroppedCardId} highlightedMember={null} onRenameColumn={(columnId, title) => { dispatch({ type: "RENAME_COLUMN", columnId, title }); recordActivity(`Renamed a board column to “${title}”`); pushToast({ message: `Column renamed to “${title}”`, variant: "info" }); }} onAddCard={(columnId, title, details, assignee) => { dispatch({ type: "ADD_CARD", columnId, title, details, assignee }); recordActivity(`Created task “${title}”`); pushToast({ message: `Created task “${title}”`, variant: "success" }); }} onEditCard={openEdit} onDeleteCard={deleteCard} />)}
           </div>
-          <DragOverlay>{activeDrag ? <KanbanCard card={activeDrag.card} columnId={activeDrag.columnId} columnAccent={activeDrag.accent} onEdit={() => {}} onDelete={() => {}} isOverlay /> : null}</DragOverlay>
+          <DragOverlay dropAnimation={dropAnimation}>{activeDrag ? <KanbanCard card={activeDrag.card} columnId={activeDrag.columnId} columnAccent={activeDrag.accent} onEdit={() => {}} onDelete={() => {}} isOverlay /> : null}</DragOverlay>
         </DndContext>
       </section>}
       {page === "My Tasks" && <TasksPage cards={allCards.filter((card) => `${card.title} ${card.details}`.toLowerCase().includes(search.trim().toLowerCase()))} onEdit={openEdit} onDelete={deleteCard} />}
@@ -265,7 +304,7 @@ export function KanbanBoard({ userId, boardOwnerId = userId, workspaceId = "", w
       {page === "Settings" && <SettingsPage themePreference={themePreference} onThemePreferenceChange={(next, origin) => setThemePreference(next, { originElement: origin })} name={userName} email={userEmail} />}
       {page === "Help & Support" && <HelpPage />}
 
-      {modal && <CardModal mode={modal.mode} columns={board.columns} projects={projects} initialColumnId={modal.columnId} card={modal.mode === "edit" ? modal.card : undefined} teamNames={assigneeChoices.length ? assigneeChoices : ["Unassigned"]} onClose={() => setModal(null)} onSave={({ title, details, assignee, targetColumnId, priority, dueDate, labels, projectId }) => { if (modal.mode === "create") { dispatch({ type: "ADD_CARD", columnId: targetColumnId, title, details, assignee, priority, dueDate, labels, projectId, id: createCardId() }); recordActivity(`Created task “${title}”`); } else { dispatch({ type: "UPDATE_CARD", columnId: modal.columnId, cardId: modal.card.id, targetColumnId, title, details, assignee, priority, dueDate, labels, projectId }); recordActivity(`Updated task “${title}”`); } setModal(null); }} onDelete={modal.mode === "edit" ? () => { if (deleteCard(modal.columnId, modal.card.id)) setModal(null); } : undefined} />}
+      {modal && <CardModal mode={modal.mode} columns={board.columns} projects={projects} initialColumnId={modal.columnId} card={modal.mode === "edit" ? modal.card : undefined} teamNames={assigneeChoices.length ? assigneeChoices : ["Unassigned"]} onClose={() => setModal(null)} onSave={({ title, details, assignee, targetColumnId, priority, dueDate, labels, projectId }) => { if (modal.mode === "create") { dispatch({ type: "ADD_CARD", columnId: targetColumnId, title, details, assignee, priority, dueDate, labels, projectId, id: createCardId() }); recordActivity(`Created task “${title}”`); pushToast({ message: `Created task “${title}”`, variant: "success" }); } else { dispatch({ type: "UPDATE_CARD", columnId: modal.columnId, cardId: modal.card.id, targetColumnId, title, details, assignee, priority, dueDate, labels, projectId }); recordActivity(`Updated task “${title}”`); pushToast({ message: `Updated task “${title}”`, variant: "success" }); } setModal(null); }} onDelete={modal.mode === "edit" ? () => { if (deleteCard(modal.columnId, modal.card.id)) setModal(null); } : undefined} />}
       {projectForm && <ProjectDialog value={projectForm} onChange={setProjectForm} onClose={() => setProjectForm(null)} onSubmit={saveProject} />}
     </WorkspaceChrome>
   );
@@ -276,24 +315,29 @@ function PageHeading({ title, subtitle, action }: { title: string; subtitle: str
 }
 
 function OverviewPage({ userName, total, done, pending, completion, columns, projects, cards, activities }: { userName: string; total: number; done: number; pending: number; completion: number; columns: { title: string; count: number }[]; projects: Project[]; cards: (Card & { columnId: string; columnTitle: string })[]; activities: ActivityEvent[] }) {
+  const spotlight = useSpotlight<HTMLElement>();
   const deadlines = [...cards.filter((card) => card.dueDate).map((card) => ({ id: card.id, title: card.title, date: card.dueDate! })), ...projects.filter((project) => project.deadline).map((project) => ({ id: project.id, title: project.name, date: project.deadline }))].sort((a, b) => a.date.localeCompare(b.date)).slice(0, 4);
   return <><PageHeading title={`Welcome back, ${userName}`} subtitle="Here's what's happening with your workspace." />
     <div className="dashboard-grid"><StatCard label="Total projects" value={projects.length} icon={<FolderKanban size={16}/>} /><StatCard label="Total tasks" value={total} icon={<ListTodo size={16}/>} /><StatCard label="Completed tasks" value={done} icon={<Check size={16}/>} /><StatCard label="Pending tasks" value={pending} icon={<Activity size={16}/>} /></div>
-    <div className="dashboard-panels"><section className="dashboard-panel"><h2 className="panel-title">Task completion <small>{completion}% complete</small></h2><div className="progress-track"><div className="progress-fill" style={{ width: `${completion}%` }} /></div><div className="status-summary" style={{ marginTop: 20 }}>{columns.map((column, index) => <div className="status-row" key={column.title}><i className="status-dot" style={{ background: ["var(--text-muted)", "var(--accent-primary)", "var(--accent-secondary)", "var(--warning)", "var(--accent-tertiary)"][index] }} /><span>{column.title}</span><b>{column.count}</b></div>)}</div></section>
-      <section className="dashboard-panel"><h2 className="panel-title">Projects <small>{projects.length} total</small></h2>{projects.length ? projects.slice(0, 4).map((project) => <ProjectLine key={project.id} project={project} taskCount={cards.filter((card) => card.projectId === project.id).length} />) : <div className="inline-empty"><div className="empty-icon"><FolderKanban size={18}/></div><strong>No projects yet</strong><span>Create a project to start tracking delivery dates and progress.</span></div>}</section></div>
-    <div className="dashboard-panels"><section className="dashboard-panel"><h2 className="panel-title">Upcoming deadlines</h2>{deadlines.length ? deadlines.map((item) => <div className="project-line" key={item.id}><CalendarDays size={14} className="calendar-icon"/><span>{item.title}</span><small>{new Date(`${item.date}T12:00:00`).toLocaleDateString()}</small></div>) : <div className="inline-empty"><strong>No deadlines scheduled</strong><span>Add a due date to a task or a deadline to a project.</span></div>}</section><section className="dashboard-panel"><h2 className="panel-title">Recent activity</h2>{activities.length ? activities.slice(0, 4).map((event) => <ActivityLine key={event.id} event={event}/>) : <div className="inline-empty"><Activity size={17} color="var(--text-muted)"/><strong>No activity recorded</strong><span>Changes to tasks and projects will appear here.</span></div>}</section></div>
+    <div className="dashboard-panels"><section className="dashboard-panel spotlight-surface" onPointerMove={spotlight.onPointerMove} onPointerLeave={spotlight.onPointerLeave}><h2 className="panel-title">Task completion <small>{completion}% complete</small></h2><div className="progress-track"><div className="progress-fill" style={{ width: `${completion}%` }} /></div><div className="status-summary" style={{ marginTop: 20 }}>{columns.map((column, index) => <div className="status-row" key={column.title}><i className="status-dot" style={{ background: ["var(--text-muted)", "var(--accent-primary)", "var(--accent-secondary)", "var(--warning)", "var(--accent-tertiary)"][index] }} /><span>{column.title}</span><b>{column.count}</b></div>)}</div></section>
+      <section className="dashboard-panel spotlight-surface" onPointerMove={spotlight.onPointerMove} onPointerLeave={spotlight.onPointerLeave}><h2 className="panel-title">Projects <small>{projects.length} total</small></h2>{projects.length ? projects.slice(0, 4).map((project) => <ProjectLine key={project.id} project={project} taskCount={cards.filter((card) => card.projectId === project.id).length} />) : <div className="inline-empty"><div className="empty-icon"><FolderKanban size={18}/></div><strong>No projects yet</strong><span>Create a project to start tracking delivery dates and progress.</span></div>}</section></div>
+    <div className="dashboard-panels"><section className="dashboard-panel spotlight-surface" onPointerMove={spotlight.onPointerMove} onPointerLeave={spotlight.onPointerLeave}><h2 className="panel-title">Upcoming deadlines</h2>{deadlines.length ? deadlines.map((item) => <div className="project-line" key={item.id}><CalendarDays size={14} className="calendar-icon"/><span>{item.title}</span><small>{new Date(`${item.date}T12:00:00`).toLocaleDateString()}</small></div>) : <div className="inline-empty"><strong>No deadlines scheduled</strong><span>Add a due date to a task or a deadline to a project.</span></div>}</section><section className="dashboard-panel spotlight-surface" onPointerMove={spotlight.onPointerMove} onPointerLeave={spotlight.onPointerLeave}><h2 className="panel-title">Recent activity</h2>{activities.length ? activities.slice(0, 4).map((event) => <ActivityLine key={event.id} event={event}/>) : <div className="inline-empty"><Activity size={17} color="var(--text-muted)"/><strong>No activity recorded</strong><span>Changes to tasks and projects will appear here.</span></div>}</section></div>
   </>;
 }
-function StatCard({ label, value, icon }: { label: string; value: number; icon: React.ReactNode }) { return <article className="stat-card"><div className="stat-card-top"><span>{label}</span><i className="stat-card-icon">{icon}</i></div><strong>{value}</strong></article>; }
+function StatCard({ label, value, icon }: { label: string; value: number; icon: React.ReactNode }) {
+  const spotlight = useSpotlight<HTMLElement>();
+  return <article className="stat-card spotlight-surface" onPointerMove={spotlight.onPointerMove} onPointerLeave={spotlight.onPointerLeave}><div className="stat-card-top"><span>{label}</span><i className="stat-card-icon">{icon}</i></div><strong>{value}</strong></article>;
+}
 function TasksPage({ cards, onEdit, onDelete }: { cards: (Card & { columnId: string; columnTitle: string })[]; onEdit: (columnId: string, card: Card) => void; onDelete: (columnId: string, cardId: string) => void }) {
   return <><PageHeading title="My Tasks" subtitle={`${cards.length} task${cards.length === 1 ? "" : "s"} match your search.`} />{cards.length ? <div className="task-list">{cards.map((card) => <article key={card.id} className="task-row"><span className="task-status-dot"/><button className="task-row-title" onClick={() => onEdit(card.columnId, card)}>{card.title}<small>{card.details}</small></button><span className={`priority-chip priority-${(card.priority ?? "Medium").toLowerCase()}`}>{card.priority ?? "Medium"}</span>{card.dueDate && <time className="task-status-label" dateTime={card.dueDate}>{new Date(`${card.dueDate}T12:00:00`).toLocaleDateString()}</time>}<span className="task-status-label">{card.columnTitle}</span><button className="task-row-action" onClick={() => onEdit(card.columnId, card)}>Edit</button><button className="task-row-action danger" onClick={() => onDelete(card.columnId, card.id)}>Delete</button></article>)}</div> : <EmptyPage icon={<ListTodo size={18}/>} title="No tasks found" text="Try another search or create a task from the top bar." />}</>;
 }
 function ProjectsPage({ projects, cards, search, onCreate, onEdit, onDelete }: { projects: Project[]; cards: (Card & { columnId: string })[]; search: string; onCreate: () => void; onEdit: (project: Project) => void; onDelete: (id: string) => void }) {
   const [filter, setFilter] = useState("All");
   const [openId, setOpenId] = useState<string | null>(null);
+  const spotlight = useSpotlight<HTMLElement>();
   const filtered = projects.filter((project) => (filter === "All" || project.status === filter) && `${project.name} ${project.description}`.toLowerCase().includes(search.trim().toLowerCase()));
   const action = <button className="page-primary-button" onClick={onCreate}><Plus size={15}/>New project</button>;
-  return <><PageHeading title="Projects" subtitle="Plan initiatives and keep work moving toward its deadline." action={action} />{projects.length > 0 && <div className="filter-chips" role="group" aria-label="Filter projects">{["All", "Planning", "Active", "Completed"].map((item) => <button key={item} aria-pressed={filter === item} onClick={() => setFilter(item)}>{item}</button>)}</div>}{filtered.length ? <div className="projects-grid">{filtered.map((project) => { const projectTasks = cards.filter((card) => card.projectId === project.id); const complete = projectTasks.filter((card) => card.columnId === "col-done").length; const progress = projectTasks.length ? Math.round(complete / projectTasks.length * 100) : 0; const expanded = openId === project.id; return <article className="project-card" key={project.id}><div className="project-card-top"><span className={`project-status status-${project.status.toLowerCase()}`}>{project.status}</span><button className="task-row-action" onClick={() => onEdit(project)}>Edit</button></div><button className="project-name-button" aria-expanded={expanded} onClick={() => setOpenId(expanded ? null : project.id)}>{project.name}</button><p>{project.description || "No description added."}</p><div className="project-meta"><span>{projectTasks.length} tasks</span><span>{progress}% complete</span></div><div className="progress-track"><div className="progress-fill" style={{ width: `${progress}%` }}/></div><div className="project-meta"><span>Start {project.startDate || "Not set"}</span><span>Due {project.deadline || "No deadline"}</span></div>{expanded && <div className="project-details">{projectTasks.length ? projectTasks.map((card) => <span key={card.id}>{card.title}</span>) : <span>No tasks linked to this project yet.</span>}</div>}<button className="task-row-action danger" onClick={() => onDelete(project.id)}>Delete project</button></article>; })}</div> : projects.length ? <EmptyPage icon={<FolderKanban size={18}/>} title="No matching projects" text="Try another search or project status." /> : <EmptyPage icon={<FolderKanban size={18}/>} title="Create your first project" text="Projects help you group work and keep delivery dates visible." />}</>;
+  return <><PageHeading title="Projects" subtitle="Plan initiatives and keep work moving toward its deadline." action={action} />{projects.length > 0 && <div className="filter-chips" role="group" aria-label="Filter projects">{["All", "Planning", "Active", "Completed"].map((item) => <button key={item} aria-pressed={filter === item} onClick={() => setFilter(item)}>{item}</button>)}</div>}{filtered.length ? <div className="projects-grid">{filtered.map((project) => { const projectTasks = cards.filter((card) => card.projectId === project.id); const complete = projectTasks.filter((card) => card.columnId === "col-done").length; const progress = projectTasks.length ? Math.round(complete / projectTasks.length * 100) : 0; const expanded = openId === project.id; return <article className="project-card spotlight-surface" key={project.id} onPointerMove={spotlight.onPointerMove} onPointerLeave={spotlight.onPointerLeave}><div className="project-card-top"><span className={`project-status status-${project.status.toLowerCase()}`}>{project.status}</span><button className="task-row-action" onClick={() => onEdit(project)}>Edit</button></div><button className="project-name-button" aria-expanded={expanded} onClick={() => setOpenId(expanded ? null : project.id)}>{project.name}</button><p>{project.description || "No description added."}</p><div className="project-meta"><span>{projectTasks.length} tasks</span><span>{progress}% complete</span></div><div className="progress-track"><div className="progress-fill" style={{ width: `${progress}%` }}/></div><div className="project-meta"><span>Start {project.startDate || "Not set"}</span><span>Due {project.deadline || "No deadline"}</span></div>{expanded && <div className="project-details">{projectTasks.length ? projectTasks.map((card) => <span key={card.id}>{card.title}</span>) : <span>No tasks linked to this project yet.</span>}</div>}<button className="task-row-action danger" onClick={() => onDelete(project.id)}>Delete project</button></article>; })}</div> : projects.length ? <EmptyPage icon={<FolderKanban size={18}/>} title="No matching projects" text="Try another search or project status." /> : <EmptyPage icon={<FolderKanban size={18}/>} title="Create your first project" text="Projects help you group work and keep delivery dates visible." />}</>;
 }
 function CalendarPage({ projects, cards }: { projects: Project[]; cards: Card[] }) {
   const deadlines = [...projects.filter((project) => project.deadline).map((project) => ({ id: project.id, title: project.name, date: project.deadline, type: "Project" })), ...cards.filter((card) => card.dueDate).map((card) => ({ id: card.id, title: card.title, date: card.dueDate!, type: "Task" }))].sort((a, b) => a.date.localeCompare(b.date));
@@ -316,6 +360,8 @@ function HelpPage() { return <><PageHeading title="Help & Support" subtitle="A f
 function EmptyPage({ icon, title, text, action }: { icon: React.ReactNode; title: string; text: string; action?: React.ReactNode }) { return <div className="empty-page-card"><div><div className="empty-icon" style={{ margin: "auto" }}>{icon}</div><h2>{title}</h2><p>{text}</p>{action && <div style={{ marginTop: 16 }}>{action}</div>}</div></div>; }
 function ProjectLine({ project, taskCount }: { project: Project; taskCount: number }) { return <div className="project-line"><span className="project-color-dot"/><span>{project.name}</span><small>{taskCount} tasks</small></div>; }
 function ProjectDialog({ value, onChange, onClose, onSubmit }: { value: ProjectForm; onChange: (value: ProjectForm) => void; onClose: () => void; onSubmit: (event: React.FormEvent<HTMLFormElement>) => void }) {
-  return <div className="project-dialog-backdrop" onClick={onClose}><form role="dialog" aria-modal="true" aria-labelledby="project-dialog-title" className="project-dialog" onClick={(event) => event.stopPropagation()} onSubmit={onSubmit}><div className="project-dialog-heading"><div><h2 id="project-dialog-title">{value.id ? "Edit project" : "New project"}</h2><p>Keep the project basics clear and up to date.</p></div><button type="button" aria-label="Close" onClick={onClose}><X size={17}/></button></div><label>Project name<input required autoFocus value={value.name} onChange={(event) => onChange({ ...value, name: event.target.value })}/></label><label>Description<textarea rows={3} value={value.description} onChange={(event) => onChange({ ...value, description: event.target.value })}/></label><div className="project-form-grid"><label>Status<select value={value.status} onChange={(event) => onChange({ ...value, status: event.target.value as Project["status"] })}><option>Planning</option><option>Active</option><option>Completed</option></select></label><label>Start date<input type="date" value={value.startDate} onChange={(event) => onChange({ ...value, startDate: event.target.value })}/></label><label>Deadline<input type="date" value={value.deadline} onChange={(event) => onChange({ ...value, deadline: event.target.value })}/></label></div><div className="project-dialog-actions"><button type="button" className="task-row-action" onClick={onClose}>Cancel</button><button className="page-primary-button">{value.id ? "Save project" : "Create project"}</button></div></form></div>;
+  const dialogRef = useRef<HTMLFormElement>(null);
+  useModalBehavior(dialogRef, onClose);
+  return <div className="project-dialog-backdrop modal-backdrop" onClick={onClose} role="presentation"><form ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="project-dialog-title" tabIndex={-1} className="project-dialog modal-panel" onClick={(event) => event.stopPropagation()} onSubmit={onSubmit}><div className="project-dialog-heading"><div><h2 id="project-dialog-title">{value.id ? "Edit project" : "New project"}</h2><p>Keep the project basics clear and up to date.</p></div><button type="button" aria-label="Close" onClick={onClose}><X size={17}/></button></div><label>Project name<input required autoFocus data-autofocus value={value.name} onChange={(event) => onChange({ ...value, name: event.target.value })}/></label><label>Description<textarea rows={3} value={value.description} onChange={(event) => onChange({ ...value, description: event.target.value })}/></label><div className="project-form-grid"><label>Status<select value={value.status} onChange={(event) => onChange({ ...value, status: event.target.value as Project["status"] })}><option>Planning</option><option>Active</option><option>Completed</option></select></label><label>Start date<input type="date" value={value.startDate} onChange={(event) => onChange({ ...value, startDate: event.target.value })}/></label><label>Deadline<input type="date" value={value.deadline} onChange={(event) => onChange({ ...value, deadline: event.target.value })}/></label></div><div className="project-dialog-actions"><button type="button" className="task-row-action" onClick={onClose}>Cancel</button><button className="page-primary-button">{value.id ? "Save project" : "Create project"}</button></div></form></div>;
 }
 

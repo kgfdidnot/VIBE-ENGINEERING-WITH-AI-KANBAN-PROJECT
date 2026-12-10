@@ -17,6 +17,7 @@ interface KanbanColumnProps {
   teamNames?: string[];
   layout: BoardLayout;
   isDropTarget?: boolean;
+  justDroppedCardId?: string | null;
   highlightedMember: string | null;
   onRenameColumn: (columnId: string, title: string) => void;
   onAddCard: (
@@ -34,6 +35,7 @@ export function KanbanColumn({
   teamNames = [],
   layout,
   isDropTarget = false,
+  justDroppedCardId = null,
   highlightedMember,
   onRenameColumn,
   onAddCard,
@@ -218,6 +220,7 @@ export function KanbanColumn({
                   highlightedMember !== null &&
                   card.assignee !== highlightedMember
                 }
+                justDropped={justDroppedCardId === card.id}
                 onEdit={onEditCard}
                 onDelete={onDeleteCard}
               />

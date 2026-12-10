@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { Trash2, X } from "lucide-react";
 import { ACCENT_VARS } from "@/lib/accents";
 import { getAssigneeAccent, type Card, type Column, type Project } from "@/lib/kanban";
+import { useModalBehavior } from "@/lib/useModalBehavior";
 import { PortraitAvatar } from "./PortraitAvatar";
 
 interface CardModalProps {
@@ -46,14 +47,9 @@ export function CardModal({
   const [dueDate, setDueDate] = useState(card?.dueDate ?? "");
   const [labels, setLabels] = useState(card?.labels?.join(", ") ?? "");
   const [projectId, setProjectId] = useState(card?.projectId ?? "");
+  const dialogRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === "Escape") onClose();
-    }
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [onClose]);
+  useModalBehavior(dialogRef, onClose);
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -63,17 +59,19 @@ export function CardModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-xs"
+      className="modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-xs"
       style={{ backgroundColor: "var(--surface-overlay)" }}
       onClick={onClose}
       role="presentation"
     >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="card-modal-heading"
+        tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-lg overflow-hidden rounded-2xl border"
+        className="modal-panel w-full max-w-lg overflow-hidden rounded-2xl border"
         style={{
           backgroundColor: "var(--bg-modal)",
           borderColor: "var(--border-subtle)",
@@ -124,6 +122,7 @@ export function CardModal({
               placeholder="Enter task title"
               required
               autoFocus
+              data-autofocus
               className="w-full rounded-xl border px-3.5 py-2.5 text-sm font-medium focus:outline-2 focus:outline-[var(--accent-primary)]"
               style={{
                 backgroundColor: "var(--bg-input)",

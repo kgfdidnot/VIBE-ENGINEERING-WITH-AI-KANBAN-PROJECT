@@ -82,6 +82,7 @@
   --shadow-auth-card: 0 32px 100px rgba(3, 6, 18, 0.48), 0 0 60px rgba(107, 89, 238, 0.10);
   --shadow-showcase: 0 20px 55px rgba(3, 6, 18, 0.28);
   --shadow-kicker-glow: 0 0 16px rgba(45, 212, 191, 0.72);
+  --spotlight-color: rgba(139, 126, 252, 0.14);
 }
 
 [data-theme="day"] {
@@ -166,6 +167,7 @@
   --shadow-auth-card: 0 4px 16px rgba(28, 25, 23, 0.05), 0 24px 64px rgba(28, 25, 23, 0.09);
   --shadow-showcase: 0 18px 46px rgba(28, 25, 23, 0.08);
   --shadow-kicker-glow: 0 0 12px rgba(15, 118, 110, 0.35);
+  --spotlight-color: rgba(87, 68, 214, 0.085);
 }
 
 @theme inline {
@@ -700,6 +702,128 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .showcase-note-line { width: 23px; height: 1px; background: var(--accent-primary); }
 .auth-shell .auth-card { width: 100%; }
 
+/* Phase 3: Micro-interactions (buttons, spotlight, dropdowns, modals, DnD, toasts) */
+button {
+  transition: transform 120ms cubic-bezier(0.22, 1, 0.36, 1), background-color 150ms ease, color 150ms ease, border-color 150ms ease, opacity 150ms ease;
+}
+button:active:not(:disabled) {
+  transform: scale(0.97);
+}
+.spotlight-surface {
+  position: relative;
+  overflow: hidden;
+}
+.spotlight-surface::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  opacity: 0;
+  background: radial-gradient(240px circle at var(--spot-x, -999px) var(--spot-y, -999px), var(--spotlight-color), transparent 72%);
+  transition: opacity 200ms ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  .spotlight-surface:hover::after {
+    opacity: 1;
+  }
+}
+
+.popover-menu {
+  animation: popover-in 170ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.popover-top-left { transform-origin: top left; }
+.popover-bottom-left { transform-origin: bottom left; }
+.popover-top-right { transform-origin: top right; }
+@keyframes popover-in {
+  from { opacity: 0; transform: scale(0.95) translateY(-4px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+.modal-backdrop {
+  animation: modal-backdrop-in 180ms ease-out both;
+}
+.modal-panel {
+  animation: modal-panel-in 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes modal-backdrop-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes modal-panel-in {
+  from { opacity: 0; transform: translateY(10px) scale(0.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.kanban-card-lifted {
+  transform: scale(1.03) rotate(1.5deg);
+}
+.kanban-card-settled {
+  animation: card-settle 340ms cubic-bezier(0.22, 1.28, 0.36, 1) both;
+}
+@keyframes card-settle {
+  0% { transform: scale(1.02); }
+  60% { transform: scale(0.992); }
+  100% { transform: scale(1); }
+}
+
+.toast-viewport {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 95;
+  display: grid;
+  gap: 10px;
+  width: min(360px, calc(100vw - 28px));
+  pointer-events: none;
+}
+.toast-item {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  background: var(--bg-modal);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-card-hover);
+  font-size: 12px;
+  line-height: 1.45;
+  animation: toast-in 210ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.toast-item.is-leaving {
+  animation: toast-out 180ms ease forwards;
+}
+.toast-info .toast-icon { color: var(--accent-text); flex: none; }
+.toast-success { border-color: var(--accent-tertiary-ring); }
+.toast-success .toast-icon { color: var(--success); flex: none; }
+.toast-error { border-color: var(--danger-border); background: var(--bg-modal); color: var(--danger); }
+.toast-error .toast-icon { color: var(--danger); flex: none; }
+.toast-message { flex: 1; min-width: 0; }
+.toast-dismiss {
+  min-width: 30px;
+  min-height: 30px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-muted);
+}
+.toast-dismiss:hover {
+  background: var(--bg-hover-subtle);
+  color: var(--text-primary);
+}
+@keyframes toast-in {
+  from { opacity: 0; transform: translateY(12px) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes toast-out {
+  from { opacity: 1; transform: translateY(0) scale(1); }
+  to { opacity: 0; transform: translateY(8px) scale(0.97); }
+}
+
 @keyframes showcase-float { from { transform: perspective(1000px) rotateY(5deg) rotateX(1deg) translateY(0); } to { transform: perspective(1000px) rotateY(2deg) rotateX(0) translateY(-7px); } }
 @keyframes auth-orbit-a { from { transform: translate3d(-2%, 0, 0) scale(.96); opacity: .75; } to { transform: translate3d(10%, 12%, 0) scale(1.08); opacity: 1; } }
 @keyframes auth-orbit-b { from { transform: translate3d(2%, 0, 0) scale(1); opacity: .8; } to { transform: translate3d(-12%, -10%, 0) scale(1.1); opacity: 1; } }
@@ -723,15 +847,29 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
     animation-duration: .01ms !important;
     animation-iteration-count: 1 !important;
   }
+  button:active:not(:disabled) {
+    transform: none !important;
+  }
+  .spotlight-surface::after {
+    display: none !important;
+  }
   .auth-mesh-orb,
   .showcase-board,
-  .sky-star {
+  .sky-star,
+  .kanban-card-settled {
     animation: none !important;
     transform: none !important;
   }
   .auth-mode-panel,
-  .auth-card {
+  .auth-card,
+  .popover-menu,
+  .modal-backdrop,
+  .modal-panel,
+  .toast-item {
     animation: auth-fade-only 150ms ease both !important;
+  }
+  .toast-item.is-leaving {
+    animation: auth-fade-out 150ms ease forwards !important;
   }
   .sky-day-glow,
   .sky-night-glow,
@@ -752,3 +890,4 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   }
 }
 @keyframes auth-fade-only { from { opacity: 0; } to { opacity: 1; } }
+@keyframes auth-fade-out { from { opacity: 1; } to { opacity: 0; } }
