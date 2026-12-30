@@ -1,12 +1,25 @@
 import { describe, expect, it } from "vitest";
 import {
+  boardPayloadKey,
   boardReducer,
   getAssigneeAccent,
   getInitials,
   getTeamMembers,
   INITIAL_BOARD,
+  resolveSaveResult,
   TEAM_ROSTER,
 } from "./kanban";
+
+describe("board persistence", () => {
+  it("treats only the latest save as authoritative and skips identical payloads", () => {
+    const key = boardPayloadKey(INITIAL_BOARD, [], []);
+    expect(boardPayloadKey(INITIAL_BOARD, [], [])).toBe(key);
+    expect(boardPayloadKey(INITIAL_BOARD, [{ id: "p1" }], [])).not.toBe(key);
+    expect(resolveSaveResult(1, 2, true)).toBe("ignore");
+    expect(resolveSaveResult(2, 2, true)).toBe("commit");
+    expect(resolveSaveResult(2, 2, false)).toBe("rollback");
+  });
+});
 
 describe("boardReducer", () => {
   it("initializes with five columns and ten unassigned sample cards", () => {

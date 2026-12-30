@@ -67,4 +67,17 @@ export function prefersReducedMotion(): boolean {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
+export function themeRevealDuration(options: {
+  coarsePointer: boolean;
+  hardwareConcurrency: number;
+  reducedMotion: boolean;
+}): number {
+  if (options.reducedMotion) return 0;
+  if (options.coarsePointer && options.hardwareConcurrency > 0 && options.hardwareConcurrency <= 4) {
+    return 420;
+  }
+  if (options.coarsePointer) return 500;
+  return 620;
+}
+
 export const THEME_INIT_SCRIPT = `(function(){try{var k="${THEME_STORAGE_KEY}";var s=null;try{s=window.localStorage.getItem(k)}catch(e){}var r;if(s==="day"||s==="light"){r="day"}else if(s==="night"||s==="dark"){r="night"}else{r=window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches?"night":"day"}var d=document.documentElement;d.dataset.theme=r;d.classList.toggle("dark",r==="night");d.style.colorScheme=r==="day"?"light":"dark";var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute("content",r==="day"?"${THEME_COLOR_DAY}":"${THEME_COLOR_NIGHT}")}catch(e){}})();`;

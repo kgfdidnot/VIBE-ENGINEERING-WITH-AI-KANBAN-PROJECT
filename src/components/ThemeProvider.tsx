@@ -5,10 +5,10 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useSyncExternalStore,
   type ReactNode,
 } from "react";
-import { flushSync } from "react-dom";
 import {
   THEME_STORAGE_KEY,
   applyThemeToDocument,
@@ -16,6 +16,7 @@ import {
   prefersReducedMotion,
   readStoredThemePreference,
   resolveTheme,
+  themeRevealDuration,
   writeStoredThemePreference,
   type ResolvedTheme,
   type ThemePreference,
@@ -34,12 +35,18 @@ interface ThemeContextValue {
 
 const ThemeContext = createContext<ThemeContextValue | null>(null);
 
-type ViewTransitionDocument = Document & {
-  startViewTransition?: (callback: () => void) => {
-    ready: Promise<void>;
-    finished: Promise<void>;
-  };
+type ViewTransitionHandle = {
+  ready: Promise<void>;
+  updateCallbackDone: Promise<void>;
+  finished: Promise<void>;
+  skipTransition: () => void;
 };
+
+type ViewTransitionDocument = Document & {
+  startViewTransition?: (callback: () => void) => ViewTransitionHandle;
+};
+
+let activeViewTransition: ViewTransitionHandle | null = null;
 
 interface ThemeSnapshot {
   preference: ThemePreference;
@@ -76,12 +83,20 @@ function getServerSnapshot(): ThemeSnapshot {
   return SERVER_SNAPSHOT;
 }
 
-function notifyThemeListeners() {
+function publishThemeToReact() {
   clientSnapshot = computeClientSnapshot();
   applyThemeToDocument(clientSnapshot.resolvedTheme);
   for (const listener of listeners) {
     listener();
   }
+}
+
+function notifyThemeListeners() {
+  publishThemeToReact();
+}
+
+function applyStoredThemeToDocument() {
+  applyThemeToDocument(resolveTheme(readStoredThemePreference()));
 }
 
 function subscribeThemeStore(listener: () => void): () => void {
@@ -122,73 +137,102 @@ function subscribeThemeStore(listener: () => void): () => void {
   };
 }
 
-function runThemeTransition(
-  apply: () => void,
-  originElement?: HTMLElement | null
-) {
+function runThemeTransition(originElement?: HTMLElement | null) {
   if (typeof document === "undefined") {
-    apply();
+    publishThemeToReact();
     return;
   }
 
   const reduced = prefersReducedMotion();
   const doc = document as ViewTransitionDocument;
+  const root = document.documentElement;
 
-  if (typeof doc.startViewTransition === "function" && !reduced) {
-    let x = window.innerWidth / 2;
-    let y = window.innerHeight / 2;
+  const crossfade = () => {
+    root.classList.remove("theme-vt-lite", "theme-view-transition");
+    root.classList.add("theme-crossfade");
+    applyStoredThemeToDocument();
+    publishThemeToReact();
+    window.setTimeout(() => {
+      root.classList.remove("theme-crossfade");
+    }, reduced ? 140 : 200);
+  };
 
-    if (originElement) {
-      const rect = originElement.getBoundingClientRect();
-      x = rect.left + rect.width / 2;
-      y = rect.top + rect.height / 2;
-    }
-
-    const maxRadius = Math.hypot(
-      Math.max(x, window.innerWidth - x),
-      Math.max(y, window.innerHeight - y)
-    );
-
-    const root = document.documentElement;
-    root.classList.add("theme-view-transition");
-
-    const transition = doc.startViewTransition(() => {
-      flushSync(apply);
-    });
-
-    void transition.ready
-      .then(() => {
-        const animation = root.animate(
-          {
-            clipPath: [
-              `circle(0px at ${x}px ${y}px)`,
-              `circle(${maxRadius}px at ${x}px ${y}px)`,
-            ],
-          },
-          {
-            duration: 650,
-            easing: "cubic-bezier(0.22, 1, 0.36, 1)",
-            pseudoElement: "::view-transition-new(root)",
-          }
-        );
-        return animation.finished;
-      })
-      .catch(() => {
-        // Ignore cancelled transitions.
-      })
-      .finally(() => {
-        root.classList.remove("theme-view-transition");
-      });
-
+  if (reduced || typeof doc.startViewTransition !== "function") {
+    activeViewTransition?.skipTransition();
+    activeViewTransition = null;
+    crossfade();
     return;
   }
 
-  const root = document.documentElement;
-  root.classList.add("theme-crossfade");
-  apply();
-  window.setTimeout(() => {
-    root.classList.remove("theme-crossfade");
-  }, reduced ? 160 : 220);
+  activeViewTransition?.skipTransition();
+  activeViewTransition = null;
+
+  let x = window.innerWidth / 2;
+  let y = window.innerHeight / 2;
+  if (originElement) {
+    const rect = originElement.getBoundingClientRect();
+    x = rect.left + rect.width / 2;
+    y = rect.top + rect.height / 2;
+  }
+  const maxRadius = Math.hypot(
+    Math.max(x, window.innerWidth - x),
+    Math.max(y, window.innerHeight - y)
+  );
+  const duration = themeRevealDuration({
+    coarsePointer: window.matchMedia("(pointer: coarse)").matches,
+    hardwareConcurrency: navigator.hardwareConcurrency || 8,
+    reducedMotion: false,
+  });
+
+  root.classList.add("theme-vt-lite");
+
+  let transition: ViewTransitionHandle;
+  try {
+    transition = doc.startViewTransition(() => {
+      applyStoredThemeToDocument();
+    });
+  } catch {
+    crossfade();
+    return;
+  }
+
+  activeViewTransition = transition;
+
+  // Keep React work out of the synchronous browser snapshot callback.
+  void transition.updateCallbackDone
+    .catch(() => undefined)
+    .then(() => {
+      if (activeViewTransition === transition) publishThemeToReact();
+    });
+
+  void transition.ready
+    .then(() => {
+      if (activeViewTransition !== transition) return;
+      root.classList.add("theme-view-transition");
+      const animation = root.animate(
+        {
+          clipPath: [
+            `circle(0px at ${x}px ${y}px)`,
+            `circle(${maxRadius}px at ${x}px ${y}px)`,
+          ],
+        },
+        {
+          duration,
+          easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+          pseudoElement: "::view-transition-new(root)",
+        }
+      );
+      return animation.finished.catch(() => undefined);
+    })
+    .catch(() => {
+      if (activeViewTransition === transition) publishThemeToReact();
+    })
+    .finally(() => {
+      if (activeViewTransition === transition) {
+        root.classList.remove("theme-view-transition", "theme-vt-lite");
+        activeViewTransition = null;
+      }
+    });
 }
 
 function useThemeStore(): ThemeContextValue {
@@ -205,9 +249,7 @@ function useThemeStore(): ThemeContextValue {
   const setPreference = useCallback(
     (next: ThemePreference, options?: ThemeChangeOptions) => {
       writeStoredThemePreference(next);
-      runThemeTransition(() => {
-        notifyThemeListeners();
-      }, options?.originElement);
+      runThemeTransition(options?.originElement);
     },
     []
   );
@@ -222,12 +264,15 @@ function useThemeStore(): ThemeContextValue {
     [setPreference]
   );
 
-  return {
-    preference: snapshot.preference,
-    resolvedTheme: snapshot.resolvedTheme,
-    setPreference,
-    toggleTheme,
-  };
+  return useMemo(
+    () => ({
+      preference: snapshot.preference,
+      resolvedTheme: snapshot.resolvedTheme,
+      setPreference,
+      toggleTheme,
+    }),
+    [snapshot.preference, snapshot.resolvedTheme, setPreference, toggleTheme]
+  );
 }
 
 export function ThemeProvider({ children }: { children: ReactNode }) {

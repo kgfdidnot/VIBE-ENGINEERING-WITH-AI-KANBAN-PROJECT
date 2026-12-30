@@ -359,6 +359,23 @@ export function boardReducer(
   }
 }
 
+export function boardPayloadKey(
+  board: BoardState,
+  projects: unknown,
+  activities: unknown
+): string {
+  return JSON.stringify({ columns: board.columns, projects, activities });
+}
+
+export function resolveSaveResult(
+  requestGeneration: number,
+  latestGeneration: number,
+  ok: boolean
+): "ignore" | "commit" | "rollback" {
+  if (requestGeneration !== latestGeneration) return "ignore";
+  return ok ? "commit" : "rollback";
+}
+
 export function getInitials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return "?";

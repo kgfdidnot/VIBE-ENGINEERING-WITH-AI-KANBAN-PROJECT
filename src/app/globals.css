@@ -194,9 +194,36 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .theme-view-transition::view-transition-new(root) {
   animation: none;
   mix-blend-mode: normal;
+  will-change: clip-path;
 }
 .theme-view-transition::view-transition-new(root) {
   z-index: 2147483647;
+}
+html.theme-vt-lite .sky-day-glow,
+html.theme-vt-lite .sky-night-glow,
+html.theme-vt-lite .sky-stars {
+  transition: none;
+}
+html.theme-vt-lite .sky-star,
+html.theme-vt-lite .auth-mesh-orb,
+html.theme-vt-lite .showcase-board {
+  animation-play-state: paused !important;
+  will-change: auto !important;
+}
+html.theme-vt-lite .workspace-topbar,
+html.theme-vt-lite .auth-card,
+html.theme-vt-lite .showcase-board,
+html.theme-vt-lite .project-dialog-backdrop {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+/* Preserve the reveal while excluding expensive live surfaces from snapshots. */
+html.theme-vt-lite .sky-backdrop,
+html.theme-vt-lite .workspace-topbar,
+html.theme-vt-lite .auth-card,
+html.theme-vt-lite .showcase-board,
+html.theme-vt-lite .project-dialog-backdrop {
+  view-transition-name: none;
 }
 .theme-crossfade body,
 .theme-crossfade .workspace-app,
@@ -211,6 +238,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   z-index: 0;
   pointer-events: none;
   overflow: hidden;
+  contain: paint;
 }
 .sky-day-glow,
 .sky-night-glow,
@@ -238,7 +266,6 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 }
 .sky-star {
   fill: var(--sky-star-color);
-  will-change: opacity;
 }
 .sky-star-a { animation: star-twinkle 5.2s ease-in-out infinite alternate; }
 .sky-star-b { animation: star-twinkle 6.8s ease-in-out 1.4s infinite alternate; }
@@ -284,23 +311,23 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   transform-origin: 12px 12px;
   transition: transform 520ms cubic-bezier(0.4, 0, 0.2, 1), opacity 360ms ease;
 }
-.theme-toggle[data-theme-state="day"] .theme-toggle-disc {
+html[data-theme="day"] .theme-toggle-disc {
   transform: scale(0.95);
 }
-.theme-toggle[data-theme-state="day"] .theme-toggle-mask-cut {
+html[data-theme="day"] .theme-toggle-mask-cut {
   transform: translate(15px, -15px);
 }
-.theme-toggle[data-theme-state="day"] .theme-toggle-rays {
+html[data-theme="day"] .theme-toggle-rays {
   opacity: 1;
   transform: scale(1) rotate(0deg);
 }
-.theme-toggle[data-theme-state="night"] .theme-toggle-disc {
+html[data-theme="night"] .theme-toggle-disc {
   transform: scale(1.38);
 }
-.theme-toggle[data-theme-state="night"] .theme-toggle-mask-cut {
+html[data-theme="night"] .theme-toggle-mask-cut {
   transform: translate(4.5px, -3.5px);
 }
-.theme-toggle[data-theme-state="night"] .theme-toggle-rays {
+html[data-theme="night"] .theme-toggle-rays {
   opacity: 0;
   transform: scale(0) rotate(55deg);
 }

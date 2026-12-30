@@ -89,6 +89,7 @@ export function KanbanCard({
             className={`flex min-w-0 flex-1 items-start gap-1.5 rounded-md focus-visible:outline-2 focus-visible:outline-[var(--accent-primary)] ${
               isOverlay ? "cursor-grabbing" : "cursor-grab active:cursor-grabbing"
             }`}
+            style={{ touchAction: isOverlay ? undefined : "pan-y" }}
           >
             <GripVertical
               className="mt-0.5 h-3.5 w-3.5 shrink-0 opacity-30 transition-opacity group-hover:opacity-80"

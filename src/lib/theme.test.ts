@@ -6,6 +6,7 @@ import {
   applyThemeToDocument,
   normalizeThemePreference,
   readStoredThemePreference,
+  themeRevealDuration,
   writeStoredThemePreference,
 } from "./theme";
 
@@ -57,5 +58,12 @@ describe("theme utilities", () => {
     expect(
       document.querySelector('meta[name="theme-color"]')?.getAttribute("content")
     ).toBe(THEME_COLOR_NIGHT);
+  });
+
+  it("shortens the cinematic reveal on low-power touch devices and skips it for reduced motion", () => {
+    expect(themeRevealDuration({ coarsePointer: false, hardwareConcurrency: 8, reducedMotion: false })).toBe(620);
+    expect(themeRevealDuration({ coarsePointer: true, hardwareConcurrency: 8, reducedMotion: false })).toBe(500);
+    expect(themeRevealDuration({ coarsePointer: true, hardwareConcurrency: 4, reducedMotion: false })).toBe(420);
+    expect(themeRevealDuration({ coarsePointer: true, hardwareConcurrency: 2, reducedMotion: true })).toBe(0);
   });
 });

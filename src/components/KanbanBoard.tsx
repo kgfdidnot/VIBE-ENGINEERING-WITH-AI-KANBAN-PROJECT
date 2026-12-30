@@ -95,7 +95,9 @@ export function KanbanBoard({ userId, boardOwnerId = userId, workspaceId = "", w
     columns: board.columns.map((column) => ({ ...column, cards: column.cards.filter((card) => `${card.title} ${card.details} ${card.assignee}`.toLowerCase().includes(search.trim().toLowerCase())) })),
   }), [board.columns, search]);
   const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(PointerSensor, {
+      activationConstraint: { delay: 180, tolerance: 8 },
+    }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
   );
 
