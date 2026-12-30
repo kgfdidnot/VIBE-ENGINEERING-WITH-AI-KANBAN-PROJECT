@@ -4,7 +4,27 @@ export type ThemeMode = "day" | "night";
 
 export type ThemePalette = "cobalt" | "emerald" | "violet";
 
-export type BoardLayout = "horizontal" | "vertical";
+export type BoardLayout = "horizontal" | "swimlanes" | "vertical";
+
+export type LaneId = "marketing" | "design" | "development" | "general";
+
+export type NoteColor = "yellow" | "white";
+
+export const BOARD_SCHEMA_VERSION = 2;
+
+export const BOARD_BACKUP_KEY = "orisis-board-backup-v1";
+
+export const LANES: { id: LaneId; label: string; bgVar: string }[] = [
+  { id: "marketing", label: "Marketing", bgVar: "var(--lane-marketing)" },
+  { id: "design", label: "Design", bgVar: "var(--lane-design)" },
+  { id: "development", label: "Development", bgVar: "var(--lane-dev)" },
+  { id: "general", label: "General", bgVar: "var(--lane-general)" },
+];
+
+export const NOTE_COLORS: { id: NoteColor; label: string; bgVar: string }[] = [
+  { id: "yellow", label: "Yellow", bgVar: "var(--note-yellow)" },
+  { id: "white", label: "White", bgVar: "var(--note-white)" },
+];
 
 export const TEAM_ROSTER: string[] = [];
 
@@ -13,9 +33,9 @@ export const THEME_PALETTES: {
   label: string;
   swatch: string;
 }[] = [
-  { id: "cobalt", label: "Cobalt", swatch: "#4338ca" },
-  { id: "emerald", label: "Emerald", swatch: "#059669" },
-  { id: "violet", label: "Violet", swatch: "#7c3aed" },
+  { id: "cobalt", label: "Cobalt", swatch: "#2F5BD7" },
+  { id: "emerald", label: "Emerald", swatch: "#15803d" },
+  { id: "violet", label: "Violet", swatch: "#5744d6" },
 ];
 
 export interface Card {
@@ -27,6 +47,8 @@ export interface Card {
   dueDate?: string;
   labels?: string[];
   projectId?: string;
+  lane?: LaneId;
+  noteColor?: NoteColor;
 }
 
 export interface Column {
@@ -38,6 +60,7 @@ export interface Column {
 
 export interface BoardState {
   columns: Column[];
+  schemaVersion?: number;
 }
 
 export interface Project {
@@ -62,6 +85,8 @@ export type BoardAction =
       dueDate?: string;
       labels?: string[];
       projectId?: string;
+      lane?: LaneId;
+      noteColor?: NoteColor;
       id?: string;
     }
   | {
@@ -76,9 +101,20 @@ export type BoardAction =
       dueDate?: string;
       labels?: string[];
       projectId?: string;
+      lane?: LaneId;
+      noteColor?: NoteColor;
     }
+  | { type: "DUPLICATE_CARD"; columnId: string; cardId: string; newId?: string }
   | { type: "DELETE_CARD"; columnId: string; cardId: string }
-  | { type: "MOVE_CARD"; activeId: string; overId: string };
+  | { type: "RESTORE_CARD"; columnId: string; card: Card; index: number }
+  | {
+      type: "MOVE_CARD_TO";
+      columnId: string;
+      cardId: string;
+      targetColumnId: string;
+      targetLane?: LaneId;
+    }
+  | { type: "MOVE_CARD"; activeId: string; overId: string; targetLane?: LaneId };
 
 export const INITIAL_BOARD: BoardState = {
   columns: [
@@ -202,6 +238,131 @@ export function createCardId(): string {
   return `card-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
+export function getCardLane(card: Card): LaneId {
+  if (
+    card.lane === "marketing" ||
+    card.lane === "design" ||
+    card.lane === "development" ||
+    card.lane === "general"
+  ) {
+    return card.lane;
+  }
+  return "general";
+}
+
+export function getLaneLabel(lane: LaneId): string {
+  return LANES.find((item) => item.id === lane)?.label ?? "General";
+}
+
+export function getCardNoteColor(card: Card): NoteColor {
+  if (card.noteColor === "yellow" || card.noteColor === "white") {
+    return card.noteColor;
+  }
+  let hash = 0;
+  for (let i = 0; i < card.id.length; i++) {
+    hash = (hash * 31 + card.id.charCodeAt(i)) >>> 0;
+  }
+  return hash % 3 === 0 ? "white" : "yellow";
+}
+
+export function isCardOverdue(card: Card, todayIso?: string): boolean {
+  if (!card.dueDate || !/^\d{4}-\d{2}-\d{2}$/.test(card.dueDate)) return false;
+  const today = todayIso ?? new Date().toISOString().slice(0, 10);
+  return card.dueDate < today;
+}
+
+export function migrateBoard(
+  raw: unknown,
+  legacyAssignees: Set<string> = new Set()
+): { board: BoardState; migrated: boolean; backup?: string } {
+  if (!raw || typeof raw !== "object") {
+    return { board: INITIAL_BOARD, migrated: false };
+  }
+  const candidate = raw as { columns?: unknown; schemaVersion?: unknown };
+  if (!Array.isArray(candidate.columns) || candidate.columns.length === 0) {
+    return { board: INITIAL_BOARD, migrated: false };
+  }
+
+  const alreadyCurrent = candidate.schemaVersion === BOARD_SCHEMA_VERSION;
+  const backup = alreadyCurrent ? undefined : JSON.stringify(raw);
+
+  const columns: Column[] = [];
+  for (const colRaw of candidate.columns) {
+    if (!colRaw || typeof colRaw !== "object") continue;
+    const col = colRaw as Record<string, unknown>;
+    if (typeof col.id !== "string" || typeof col.title !== "string") continue;
+    const accent: AccentColor =
+      col.accent === "secondary" || col.accent === "tertiary" ? col.accent : "primary";
+    const cardsRaw = Array.isArray(col.cards) ? col.cards : [];
+    const cards: Card[] = [];
+    for (const cardRaw of cardsRaw) {
+      if (!cardRaw || typeof cardRaw !== "object") continue;
+      const c = cardRaw as Record<string, unknown>;
+      if (typeof c.id !== "string" || typeof c.title !== "string") continue;
+      const rawAssignee = typeof c.assignee === "string" ? c.assignee.trim() : "";
+      const assignee =
+        !rawAssignee || legacyAssignees.has(rawAssignee) ? "Unassigned" : rawAssignee;
+      const priority =
+        c.priority === "Low" || c.priority === "Medium" || c.priority === "High"
+          ? c.priority
+          : undefined;
+      const lane =
+        c.lane === "marketing" ||
+        c.lane === "design" ||
+        c.lane === "development" ||
+        c.lane === "general"
+          ? c.lane
+          : undefined;
+      const noteColor =
+        c.noteColor === "yellow" || c.noteColor === "white" ? c.noteColor : undefined;
+      cards.push({
+        id: c.id,
+        title: c.title,
+        details: typeof c.details === "string" ? c.details : "",
+        assignee,
+        ...(priority ? { priority } : {}),
+        ...(typeof c.dueDate === "string" && c.dueDate ? { dueDate: c.dueDate } : {}),
+        ...(Array.isArray(c.labels)
+          ? { labels: c.labels.filter((l): l is string => typeof l === "string" && l.trim().length > 0) }
+          : {}),
+        ...(typeof c.projectId === "string" && c.projectId ? { projectId: c.projectId } : {}),
+        ...(lane ? { lane } : {}),
+        ...(noteColor ? { noteColor } : {}),
+      });
+    }
+    columns.push({ id: col.id, title: col.title, accent, cards });
+  }
+
+  if (columns.length === 0) {
+    return { board: INITIAL_BOARD, migrated: false };
+  }
+
+  return {
+    board: { columns, schemaVersion: BOARD_SCHEMA_VERSION },
+    migrated: !alreadyCurrent,
+    backup,
+  };
+}
+
+export function safeReadStorage(key: string): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+export function safeWriteStorage(key: string, value: string): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    window.localStorage.setItem(key, value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function boardReducer(
   state: BoardState,
   action: BoardAction
@@ -214,6 +375,7 @@ export function boardReducer(
       if (!nextTitle) return state;
 
       return {
+        ...state,
         columns: state.columns.map((col) =>
           col.id === action.columnId ? { ...col, title: nextTitle } : col
         ),
@@ -235,9 +397,12 @@ export function boardReducer(
         ...(action.dueDate ? { dueDate: action.dueDate } : {}),
         ...(action.labels?.length ? { labels: action.labels } : {}),
         ...(action.projectId ? { projectId: action.projectId } : {}),
+        ...(action.lane ? { lane: action.lane } : {}),
+        ...(action.noteColor ? { noteColor: action.noteColor } : {}),
       };
 
       return {
+        ...state,
         columns: state.columns.map((col) =>
           col.id === action.columnId
             ? { ...col, cards: [...col.cards, newCard] }
@@ -254,25 +419,28 @@ export function boardReducer(
       const assignee = action.assignee.trim() || "Unassigned";
       const destinationId = action.targetColumnId ?? action.columnId;
 
+      const mergeFields = (card: Card): Card => ({
+        ...card,
+        title,
+        details,
+        assignee,
+        ...(action.priority ? { priority: action.priority } : {}),
+        ...(action.dueDate !== undefined ? { dueDate: action.dueDate } : {}),
+        ...(action.labels ? { labels: action.labels } : {}),
+        ...(action.projectId !== undefined ? { projectId: action.projectId } : {}),
+        ...(action.lane !== undefined ? { lane: action.lane } : {}),
+        ...(action.noteColor !== undefined ? { noteColor: action.noteColor } : {}),
+      });
+
       if (destinationId === action.columnId) {
         return {
+          ...state,
           columns: state.columns.map((col) =>
             col.id === action.columnId
               ? {
                   ...col,
                   cards: col.cards.map((card) =>
-                    card.id === action.cardId
-                      ? {
-                          ...card,
-                          title,
-                          details,
-                          assignee,
-                          ...(action.priority ? { priority: action.priority } : {}),
-                          ...(action.dueDate !== undefined ? { dueDate: action.dueDate } : {}),
-                          ...(action.labels ? { labels: action.labels } : {}),
-                          ...(action.projectId !== undefined ? { projectId: action.projectId } : {}),
-                        }
-                      : card
+                    card.id === action.cardId ? mergeFields(card) : card
                   ),
                 }
               : col
@@ -284,17 +452,9 @@ export function boardReducer(
       const existing = sourceCol?.cards.find((c) => c.id === action.cardId);
       if (!existing) return state;
 
-      const updatedCard: Card = {
-        ...existing,
-        title,
-        details,
-        assignee,
-        ...(action.priority ? { priority: action.priority } : {}),
-        ...(action.dueDate !== undefined ? { dueDate: action.dueDate } : {}),
-        ...(action.labels ? { labels: action.labels } : {}),
-        ...(action.projectId !== undefined ? { projectId: action.projectId } : {}),
-      };
+      const updatedCard = mergeFields(existing);
       return {
+        ...state,
         columns: state.columns.map((col) => {
           if (col.id === action.columnId) {
             return {
@@ -310,8 +470,32 @@ export function boardReducer(
       };
     }
 
+    case "DUPLICATE_CARD": {
+      const sourceCol = state.columns.find((col) => col.id === action.columnId);
+      if (!sourceCol) return state;
+      const index = sourceCol.cards.findIndex((c) => c.id === action.cardId);
+      if (index === -1) return state;
+      const orig = sourceCol.cards[index];
+      const copy: Card = {
+        ...orig,
+        id: action.newId ?? createCardId(),
+        title: `${orig.title} (copy)`,
+        ...(orig.labels ? { labels: [...orig.labels] } : {}),
+      };
+      return {
+        ...state,
+        columns: state.columns.map((col) => {
+          if (col.id !== action.columnId) return col;
+          const next = [...col.cards];
+          next.splice(index + 1, 0, copy);
+          return { ...col, cards: next };
+        }),
+      };
+    }
+
     case "DELETE_CARD": {
       return {
+        ...state,
         columns: state.columns.map((col) =>
           col.id === action.columnId
             ? {
@@ -323,38 +507,108 @@ export function boardReducer(
       };
     }
 
-    case "MOVE_CARD": {
-      const { activeId, overId } = action;
-      if (activeId === overId) return state;
+    case "RESTORE_CARD": {
+      const exists = state.columns.some((col) =>
+        col.cards.some((c) => c.id === action.card.id)
+      );
+      if (exists) return state;
+      return {
+        ...state,
+        columns: state.columns.map((col) => {
+          if (col.id !== action.columnId) return col;
+          const next = [...col.cards];
+          const clamped = Math.max(0, Math.min(action.index, next.length));
+          next.splice(clamped, 0, action.card);
+          return { ...col, cards: next };
+        }),
+      };
+    }
 
+    case "MOVE_CARD_TO": {
+      const sourceCol = state.columns.find((col) => col.id === action.columnId);
+      const existing = sourceCol?.cards.find((c) => c.id === action.cardId);
+      if (!existing) return state;
+      const targetExists = state.columns.some((col) => col.id === action.targetColumnId);
+      if (!targetExists) return state;
+      const nextLane = action.targetLane ?? existing.lane;
+      const movedCard: Card = nextLane ? { ...existing, lane: nextLane } : existing;
+
+      if (action.columnId === action.targetColumnId) {
+        return {
+          ...state,
+          columns: state.columns.map((col) =>
+            col.id === action.columnId
+              ? {
+                  ...col,
+                  cards: col.cards.map((c) => (c.id === action.cardId ? movedCard : c)),
+                }
+              : col
+          ),
+        };
+      }
+
+      return {
+        ...state,
+        columns: state.columns.map((col) => {
+          if (col.id === action.columnId) {
+            return { ...col, cards: col.cards.filter((c) => c.id !== action.cardId) };
+          }
+          if (col.id === action.targetColumnId) {
+            return { ...col, cards: [...col.cards, movedCard] };
+          }
+          return col;
+        }),
+      };
+    }
+
+    case "MOVE_CARD": {
+      const { activeId, overId, targetLane } = action;
       const source = findCardLocation(state.columns, activeId);
       if (!source) return state;
+
+      if (activeId === overId && !targetLane) return state;
 
       const overCard = findCardLocation(state.columns, overId);
       const overColIndex = state.columns.findIndex((col) => col.id === overId);
 
-      if (!overCard && overColIndex === -1) return state;
+      if (!overCard && overColIndex === -1) {
+        if (!targetLane) return state;
+        return {
+          ...state,
+          columns: state.columns.map((col, idx) =>
+            idx === source.columnIndex
+              ? {
+                  ...col,
+                  cards: col.cards.map((c, ci) =>
+                    ci === source.cardIndex ? { ...c, lane: targetLane } : c
+                  ),
+                }
+              : col
+          ),
+        };
+      }
 
       const targetColIndex = overCard ? overCard.columnIndex : overColIndex;
-      if (!overCard && source.columnIndex === targetColIndex) return state;
+      if (!overCard && source.columnIndex === targetColIndex && !targetLane) return state;
 
       const nextColumns = state.columns.map((col) => ({
         ...col,
         cards: [...col.cards],
       }));
 
-      const [movedCard] = nextColumns[source.columnIndex].cards.splice(
+      const [rawMovedCard] = nextColumns[source.columnIndex].cards.splice(
         source.cardIndex,
         1
       );
+      const movedCard = targetLane ? { ...rawMovedCard, lane: targetLane } : rawMovedCard;
 
-      if (overCard) {
+      if (overCard && activeId !== overId) {
         nextColumns[targetColIndex].cards.splice(overCard.cardIndex, 0, movedCard);
       } else {
         nextColumns[targetColIndex].cards.push(movedCard);
       }
 
-      return { columns: nextColumns };
+      return { ...state, columns: nextColumns };
     }
   }
 }
