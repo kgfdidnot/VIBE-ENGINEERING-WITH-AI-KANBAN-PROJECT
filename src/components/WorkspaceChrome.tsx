@@ -123,7 +123,7 @@ export function WorkspaceChrome({ activePage, onNavigate, userName, userEmail, w
 
   const activeWorkspace = workspaces.find((workspace) => workspace.id === activeWorkspaceId);
   return (
-    <div className={`workspace-app${collapsed ? " sidebar-collapsed" : ""}`} data-theme={theme}>
+    <div className={`workspace-app${collapsed ? " sidebar-collapsed" : ""}`}>
       {mobileOpen && <button className="mobile-scrim" aria-label="Close navigation" onClick={() => setMobileOpen(false)} />}
       <aside className={`workspace-sidebar${mobileOpen ? " mobile-open" : ""}`}>
         <div className="sidebar-brand"><BrandMark size={34} />{!collapsed && <div className="sidebar-brand-copy"><b>ORISIS</b><span>KANBAN</span></div>}<button className="sidebar-collapse" aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"} title={collapsed ? "Expand sidebar" : "Collapse sidebar"} onClick={() => setCollapsed(!collapsed)}>{collapsed ? <Menu size={21} strokeWidth={2.1} /> : <ChevronsLeft size={19} />}</button></div>

@@ -466,11 +466,47 @@ export function KanbanBoard({
     void (async () => {
       const { data: memberRows, error: memberError } = await client
         .from("workspace_members")
-        .select("user_id, role, joined_at, profiles!inner(email, full_name)")
+        .select("user_id, role, joined_at")
         .eq("workspace_id", workspaceId);
       if (!active) return;
-      if (memberError) setTeamError(memberError.message);
-      else setWorkspaceMembers((memberRows ?? []) as unknown as WorkspaceMember[]);
+      if (memberError) {
+        setTeamError(memberError.message);
+      } else {
+        const rows = (memberRows ?? []) as {
+          user_id: string;
+          role: string;
+          joined_at: string;
+        }[];
+        const userIds = rows.map((row) => row.user_id);
+        let profileMap = new Map<string, { email: string; full_name: string }>();
+        if (userIds.length > 0) {
+          const { data: profileRows, error: profileError } = await client
+            .from("profiles")
+            .select("user_id, email, full_name")
+            .in("user_id", userIds);
+          if (!active) return;
+          if (profileError) {
+            setTeamError(profileError.message);
+          } else {
+            profileMap = new Map(
+              ((profileRows ?? []) as { user_id: string; email: string; full_name: string }[]).map(
+                (p) => [p.user_id, { email: p.email, full_name: p.full_name }]
+              )
+            );
+          }
+        }
+        setWorkspaceMembers(
+          rows.map((row) => ({
+            user_id: row.user_id,
+            role: row.role,
+            joined_at: row.joined_at,
+            profiles: profileMap.get(row.user_id) ?? {
+              email: row.user_id === userId ? userEmail : "",
+              full_name: row.user_id === userId ? userName : "",
+            },
+          }))
+        );
+      }
       const myRole = workspaces.find((workspace) => workspace.id === workspaceId)?.role;
       if (myRole === "owner" || myRole === "admin") {
         const { data: invites, error: inviteError } = await client
@@ -488,7 +524,7 @@ export function KanbanBoard({
     return () => {
       active = false;
     };
-  }, [page, workspaceId, workspaces]);
+  }, [page, workspaceId, workspaces, userId, userEmail, userName]);
 
   useEffect(() => {
     return () => {
