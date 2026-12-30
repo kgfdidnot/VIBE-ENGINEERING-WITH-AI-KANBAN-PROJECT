@@ -173,8 +173,10 @@
   --shadow-sidebar-mobile: 12px 0 36px rgba(12, 27, 54, 0.24);
 }
 
-/* PayLedger palette variants */
-:root[data-palette="blue"] {
+/* PayLedger palette variants — match both [data-theme] and :root so they always win */
+html[data-palette="blue"],
+html[data-theme="day"][data-palette="blue"],
+html[data-theme="night"][data-palette="blue"] {
   --bg: #f1f5ff;
   --side: #122a6b;
   --side2: #0b1c4d;
@@ -182,12 +184,19 @@
   --accent: #2563eb;
   --accent-hover: #1d4ed8;
   --accent-text: #1d4ed8;
-  --accent-primary: var(--accent);
+  --accent-primary: #2563eb;
   --accent-primary-soft: #dbe7ff;
   --accent-primary-ring: rgba(37, 99, 235, 0.28);
   --bg-column-over: #dbe7ff;
+  --brand-bg: #2563eb;
+  --brand-border: #2563eb;
+  --progress-grad: #2563eb;
+  --auth-submit-grad: #2563eb;
+  --auth-submit-hover-grad: #1d4ed8;
 }
-:root[data-palette="sky"] {
+html[data-palette="sky"],
+html[data-theme="day"][data-palette="sky"],
+html[data-theme="night"][data-palette="sky"] {
   --bg: #eef8fd;
   --border: #d3eaf6;
   --border-subtle: #d3eaf6;
@@ -197,12 +206,19 @@
   --accent: #0574a8;
   --accent-hover: #045f8a;
   --accent-text: #045f8a;
-  --accent-primary: var(--accent);
+  --accent-primary: #0574a8;
   --accent-primary-soft: #d5f0fc;
   --accent-primary-ring: rgba(5, 116, 168, 0.28);
   --bg-column-over: #d5f0fc;
+  --brand-bg: #0574a8;
+  --brand-border: #0574a8;
+  --progress-grad: #0574a8;
+  --auth-submit-grad: #0574a8;
+  --auth-submit-hover-grad: #045f8a;
 }
-:root[data-palette="purple"] {
+html[data-palette="purple"],
+html[data-theme="day"][data-palette="purple"],
+html[data-theme="night"][data-palette="purple"] {
   --bg: #f7f5fd;
   --side: #251548;
   --side2: #170c30;
@@ -210,10 +226,15 @@
   --accent: #7c3aed;
   --accent-hover: #6d28d9;
   --accent-text: #6d28d9;
-  --accent-primary: var(--accent);
+  --accent-primary: #7c3aed;
   --accent-primary-soft: #ede4ff;
   --accent-primary-ring: rgba(124, 58, 237, 0.28);
   --bg-column-over: #ede4ff;
+  --brand-bg: #7c3aed;
+  --brand-border: #7c3aed;
+  --progress-grad: #7c3aed;
+  --auth-submit-grad: #7c3aed;
+  --auth-submit-hover-grad: #6d28d9;
 }
 
 /* Pill 5-dot theme picker */

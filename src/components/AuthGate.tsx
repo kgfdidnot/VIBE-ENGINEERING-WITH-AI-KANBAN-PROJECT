@@ -9,6 +9,7 @@ import {
 import { setRememberSession, supabase } from "@/lib/supabase";
 import { BrandMark } from "./BrandMark";
 import { KanbanBoard } from "./KanbanBoard";
+import { ThemePicker } from "./ThemePicker";
 import { ThemeToggle } from "./ThemeToggle";
 import { useTheme } from "./ThemeProvider";
 import { useSpotlight } from "@/lib/useSpotlight";
@@ -443,7 +444,8 @@ export function AuthGate({ initialMode = "signin" }: AuthGateProps) {
         <span className="auth-mesh-orb auth-mesh-orb-c" />
       </div>
 
-      <div className="auth-theme-corner">
+      <div className="auth-theme-corner" style={{ display: "flex", alignItems: "center", gap: 8 }}>
+        <ThemePicker />
         <ThemeToggle theme={resolvedTheme} onToggle={(origin) => toggleTheme({ originElement: origin })} />
       </div>
 
