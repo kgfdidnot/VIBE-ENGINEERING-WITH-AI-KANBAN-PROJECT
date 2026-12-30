@@ -13,10 +13,16 @@ import { AlertCircle, CheckCircle2, Info, X } from "lucide-react";
 
 export type ToastVariant = "info" | "success" | "error";
 
+export interface ToastAction {
+  label: string;
+  onClick: () => void;
+}
+
 export interface ToastInput {
   message: string;
   variant?: ToastVariant;
   durationMs?: number;
+  action?: ToastAction;
 }
 
 interface ToastItem {
@@ -24,6 +30,7 @@ interface ToastItem {
   message: string;
   variant: ToastVariant;
   durationMs: number;
+  action?: ToastAction;
   leaving: boolean;
 }
 
@@ -92,6 +99,18 @@ function ToastCard({
     >
       <Icon size={16} className="toast-icon" aria-hidden="true" />
       <span className="toast-message">{toast.message}</span>
+      {toast.action && (
+        <button
+          type="button"
+          className="toast-action"
+          onClick={() => {
+            toast.action?.onClick();
+            onDismiss(toast.id);
+          }}
+        >
+          {toast.action.label}
+        </button>
+      )}
       <button
         type="button"
         className="toast-dismiss"
@@ -117,15 +136,15 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const pushToast = useCallback(
-    ({ message, variant = "info", durationMs = 4200 }: ToastInput) => {
+    ({ message, variant = "info", durationMs = 4200, action }: ToastInput) => {
       const id =
         typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
           ? crypto.randomUUID()
           : `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 
       setToasts((prev) => [
-        ...prev.slice(-3),
-        { id, message, variant, durationMs, leaving: false },
+        ...prev.slice(-1),
+        { id, message, variant, durationMs, action, leaving: false },
       ]);
     },
     []

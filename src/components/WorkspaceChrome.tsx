@@ -195,7 +195,7 @@ export function WorkspaceChrome({ activePage, onNavigate, userName, userEmail, w
               <Bell size={17} />
             </button>
             <ThemeToggle theme={theme} onToggle={onToggleTheme} className="icon-action" />
-            <button type="button" className="create-task-button" onClick={onCreateTask}><Plus size={16} /><span>New task</span></button>
+            <button type="button" className="create-task-button" aria-label="New task" onClick={onCreateTask}><Plus size={16} aria-hidden="true" /><span>New task</span></button>
           </div>
           {menu === "notifications" && (
             <div ref={notificationsMenuRef} role="dialog" aria-label="Notifications" className="notification-popover popover-menu popover-top-right">

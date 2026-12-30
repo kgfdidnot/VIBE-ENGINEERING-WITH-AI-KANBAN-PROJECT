@@ -8,39 +8,58 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { Pencil, Plus, X } from "lucide-react";
-import { ACCENT_VARS } from "@/lib/accents";
-import { type BoardLayout, type Card, type Column } from "@/lib/kanban";
+import {
+  LANES,
+  type BoardLayout,
+  type Card,
+  type Column,
+  type LaneId,
+} from "@/lib/kanban";
 import { KanbanCard } from "./KanbanCard";
 
 interface KanbanColumnProps {
   column: Column;
+  allColumns: Column[];
   teamNames?: string[];
   layout: BoardLayout;
   isDropTarget?: boolean;
   justDroppedCardId?: string | null;
   highlightedMember: string | null;
+  showLaneBadge?: boolean;
   onRenameColumn: (columnId: string, title: string) => void;
   onAddCard: (
     columnId: string,
     title: string,
     details: string,
-    assignee: string
+    assignee: string,
+    lane?: LaneId
   ) => void;
   onEditCard: (columnId: string, card: Card) => void;
   onDeleteCard: (columnId: string, cardId: string) => void;
+  onDuplicateCard?: (columnId: string, cardId: string) => void;
+  onMoveCardTo?: (
+    columnId: string,
+    cardId: string,
+    targetColumnId: string,
+    targetLane?: LaneId
+  ) => void;
 }
 
 export function KanbanColumn({
   column,
+  allColumns,
   teamNames = [],
   layout,
   isDropTarget = false,
   justDroppedCardId = null,
   highlightedMember,
+  showLaneBadge = true,
   onRenameColumn,
   onAddCard,
   onEditCard,
   onDeleteCard,
+  onDuplicateCard,
+  onMoveCardTo,
 }: KanbanColumnProps) {
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [draftTitle, setDraftTitle] = useState(column.title);
@@ -49,6 +68,7 @@ export function KanbanColumn({
   const [cardTitle, setCardTitle] = useState("");
   const [cardDetails, setCardDetails] = useState("");
   const [cardAssignee, setCardAssignee] = useState("");
+  const [cardLane, setCardLane] = useState<LaneId>("general");
 
   const { setNodeRef, isOver } = useDroppable({
     id: column.id,
@@ -60,7 +80,6 @@ export function KanbanColumn({
     () => column.cards.map((card) => card.id),
     [column.cards]
   );
-  const accent = ACCENT_VARS[column.accent];
   const isVertical = layout === "vertical";
 
   function startRenaming() {
@@ -92,42 +111,29 @@ export function KanbanColumn({
     setCardTitle("");
     setCardDetails("");
     setCardAssignee("");
+    setCardLane("general");
     setIsAdding(false);
   }
 
   function handleAddSubmit(e: FormEvent) {
     e.preventDefault();
     if (!cardTitle.trim()) return;
-    onAddCard(column.id, cardTitle, cardDetails, cardAssignee);
+    onAddCard(column.id, cardTitle, cardDetails, cardAssignee, cardLane);
     resetAddForm();
   }
 
   return (
     <section
       ref={setNodeRef}
+      id={`board-col-${column.id}`}
       data-testid={`column-${column.id}`}
       data-layout={layout}
       aria-label={column.title}
-      className={`flex h-full flex-col overflow-hidden rounded-2xl border transition-all duration-150 ${
-        isVertical ? "min-h-[170px]" : "min-h-[460px]"
+      className={`board-column${isVertical ? " is-vertical" : ""}${
+        highlighted ? " is-drop-target" : ""
       }`}
-      style={{
-        backgroundColor: highlighted ? "var(--bg-column-over)" : "var(--bg-column)",
-        borderColor: highlighted ? accent.color : "var(--border-subtle)",
-        boxShadow: highlighted
-          ? `0 0 0 1px ${accent.color}, var(--shadow-column)`
-          : "var(--shadow-column)",
-      }}
     >
-      <div
-        className="h-1.5 w-full shrink-0"
-        style={{
-          background: `linear-gradient(90deg, ${accent.color}, ${accent.ring})`,
-        }}
-        aria-hidden="true"
-      />
-
-      <div className="flex items-center justify-between gap-2 px-4 pt-3.5 pb-2.5">
+      <header className="board-column-header">
         {isEditingTitle ? (
           <input
             type="text"
@@ -137,72 +143,39 @@ export function KanbanColumn({
             onKeyDown={handleTitleKeyDown}
             autoFocus
             aria-label="Column title"
-            className="w-full rounded-lg border px-2.5 py-1 text-sm font-semibold focus:outline-2 focus:outline-[var(--accent-primary)]"
-            style={{
-              backgroundColor: "var(--bg-input)",
-              borderColor: accent.color,
-              color: "var(--text-primary)",
-            }}
+            className="board-column-title-input"
           />
         ) : (
           <button
             type="button"
             onClick={startRenaming}
             aria-label={`Rename column ${column.title}`}
-            className="group/title flex min-w-0 flex-1 items-center gap-2 rounded-lg px-1.5 py-1 text-left transition-colors hover:bg-[var(--bg-hover-subtle)]"
+            className="board-column-title-btn"
           >
-            <span
-              className="h-2.5 w-2.5 shrink-0 rounded-full"
-              style={{ backgroundColor: accent.color }}
-              aria-hidden="true"
-            />
-            <h2 className="truncate text-sm font-bold tracking-tight">
-              {column.title}
-            </h2>
-            <Pencil
-              className="h-3.5 w-3.5 shrink-0 opacity-0 transition-opacity group-hover/title:opacity-75"
-              style={{ color: "var(--text-muted)" }}
-              aria-hidden="true"
-            />
+            <h2 className="board-column-title">{column.title}</h2>
+            <Pencil className="board-column-pencil" size={13} aria-hidden="true" />
           </button>
         )}
 
-        <div className="flex items-center gap-2">
+        <div className="board-column-header-right">
           {isVertical && !isAdding && (
             <button
               type="button"
               onClick={() => setIsAdding(true)}
               aria-label={`Add card to ${column.title}`}
-              className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors hover:bg-[var(--bg-hover-subtle)]"
-              style={{
-                borderColor: "var(--border-subtle)",
-                color: "var(--text-secondary)",
-              }}
+              className="board-column-inline-add"
             >
-              <Plus className="h-3.5 w-3.5" />
+              <Plus size={14} aria-hidden="true" />
               <span>Add card</span>
             </button>
           )}
-          <span
-            className="shrink-0 rounded-full border px-2.5 py-0.5 text-xs font-bold tabular-nums"
-            style={{
-              backgroundColor: accent.soft,
-              borderColor: accent.ring,
-              color: accent.color,
-            }}
-          >
+          <span className="board-column-count" aria-label={`${column.cards.length} cards`}>
             {column.cards.length}
           </span>
         </div>
-      </div>
+      </header>
 
-      <div
-        className={
-          isVertical
-            ? "grid flex-1 grid-cols-1 gap-3 px-4 py-1.5 sm:grid-cols-2 lg:grid-cols-3"
-            : "flex flex-1 flex-col gap-3 px-3 py-1"
-        }
-      >
+      <div className={`board-column-cards${isVertical ? " is-grid" : ""}`}>
         <SortableContext
           items={cardIds}
           strategy={
@@ -216,6 +189,8 @@ export function KanbanColumn({
                 card={card}
                 columnId={column.id}
                 columnAccent={column.accent}
+                allColumns={allColumns}
+                showLaneBadge={showLaneBadge}
                 dimmed={
                   highlightedMember !== null &&
                   card.assignee !== highlightedMember
@@ -223,98 +198,79 @@ export function KanbanColumn({
                 justDropped={justDroppedCardId === card.id}
                 onEdit={onEditCard}
                 onDelete={onDeleteCard}
+                onDuplicate={onDuplicateCard}
+                onMoveTo={onMoveCardTo}
               />
             ))
           ) : (
-            <div
-              className={`flex flex-1 items-center justify-center rounded-xl border border-dashed p-4 text-center text-xs font-medium transition-colors ${
-                isVertical ? "col-span-full min-h-[84px]" : ""
-              }`}
-              style={{
-                borderColor: highlighted ? accent.color : "var(--border-subtle)",
-                color: highlighted ? accent.color : "var(--text-muted)",
-              }}
-            >
-              Drop a card here
+            <div className={`board-empty-drop${highlighted ? " is-over" : ""}`}>
+              Drop a sticky note here
             </div>
           )}
         </SortableContext>
       </div>
 
       {(!isVertical || isAdding) && (
-        <div className="p-3 pt-2.5">
+        <div className="board-column-footer">
           {isAdding ? (
-            <form
-              onSubmit={handleAddSubmit}
-              className="space-y-2.5 rounded-xl border p-3"
-              style={{
-                backgroundColor: "var(--bg-card)",
-                borderColor: accent.ring,
-                boxShadow: "var(--shadow-card)",
-              }}
-            >
+            <form onSubmit={handleAddSubmit} className="board-add-form">
               <input
                 type="text"
                 value={cardTitle}
                 onChange={(e) => setCardTitle(e.target.value)}
-                placeholder="Card title"
+                placeholder="Task title"
                 aria-label="Card title"
                 autoFocus
                 required
-                className="w-full rounded-lg border px-2.5 py-1.5 text-xs font-medium focus:outline-2 focus:outline-[var(--accent-primary)]"
-                style={{
-                  backgroundColor: "var(--bg-input)",
-                  borderColor: "var(--border-subtle)",
-                  color: "var(--text-primary)",
-                }}
+                className="board-add-input"
               />
               <textarea
                 value={cardDetails}
                 onChange={(e) => setCardDetails(e.target.value)}
-                placeholder="Details"
+                placeholder="Details (optional)"
                 aria-label="Card details"
                 rows={2}
-                className="w-full resize-none rounded-lg border px-2.5 py-1.5 text-xs leading-relaxed focus:outline-2 focus:outline-[var(--accent-primary)]"
-                style={{
-                  backgroundColor: "var(--bg-input)",
-                  borderColor: "var(--border-subtle)",
-                  color: "var(--text-primary)",
-                }}
+                className="board-add-textarea"
               />
-              <div className="space-y-1.5">
+              <div className="board-add-row">
                 <select
                   value={cardAssignee || "Unassigned"}
                   onChange={(e) => setCardAssignee(e.target.value)}
                   aria-label="Responsible person"
-                  className="w-full rounded-lg border px-2.5 py-1.5 text-xs focus:outline-2 focus:outline-[var(--accent-primary)]"
-                  style={{
-                    backgroundColor: "var(--bg-input)",
-                    borderColor: "var(--border-subtle)",
-                    color: "var(--text-primary)",
-                  }}
+                  className="board-add-select"
                 >
                   <option value="Unassigned">Unassigned</option>
-                  {teamNames.filter((member) => member !== "Unassigned").map((member) => <option key={member} value={member}>{member}</option>)}
+                  {teamNames
+                    .filter((member) => member !== "Unassigned")
+                    .map((member) => (
+                      <option key={member} value={member}>
+                        {member}
+                      </option>
+                    ))}
                 </select>
-                <div className="flex flex-wrap items-center gap-1">
-                  <span className="text-[10px] text-[var(--text-muted)]">Choose yourself or leave unassigned.</span>
-                </div>
+                <select
+                  value={cardLane}
+                  onChange={(e) => setCardLane(e.target.value as LaneId)}
+                  aria-label="Lane"
+                  className="board-add-select"
+                >
+                  {LANES.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.label}
+                    </option>
+                  ))}
+                </select>
               </div>
-              <div className="flex items-center justify-end gap-2 pt-0.5">
+              <div className="board-add-actions">
                 <button
                   type="button"
                   onClick={resetAddForm}
-                  className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors hover:bg-[var(--bg-hover-subtle)]"
-                  style={{ color: "var(--text-muted)" }}
+                  className="task-row-action"
                 >
-                  <X className="h-3.5 w-3.5" />
+                  <X size={14} aria-hidden="true" />
                   <span>Cancel</span>
                 </button>
-                <button
-                  type="submit"
-                  className="rounded-lg px-3 py-1.5 text-xs font-semibold shadow-xs transition-opacity hover:opacity-90"
-                  style={{ backgroundColor: accent.color, color: "var(--accent-on)" }}
-                >
+                <button type="submit" className="page-primary-button">
                   Add card
                 </button>
               </div>
@@ -324,13 +280,9 @@ export function KanbanColumn({
               type="button"
               onClick={() => setIsAdding(true)}
               aria-label={`Add card to ${column.title}`}
-              className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed py-2 text-xs font-semibold transition-all hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover-subtle)]"
-              style={{
-                borderColor: "var(--border-subtle)",
-                color: "var(--text-secondary)",
-              }}
+              className="board-add-trigger"
             >
-              <Plus className="h-3.5 w-3.5" />
+              <Plus size={15} aria-hidden="true" />
               <span>Add card</span>
             </button>
           )}
