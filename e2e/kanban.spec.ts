@@ -160,7 +160,11 @@ test.describe("ORISIS account & theme experience", () => {
 
     await expect(page.getByRole("heading", { name: "Welcome back, Haris" })).toBeVisible();
 
-    // Navigate to Kanban Board & test modal focus trap + Escape return
+    // On mobile viewports, open the drawer before clicking sidebar navigation
+    const mobileMenu = page.getByRole("button", { name: "Open navigation" });
+    if (await mobileMenu.isVisible()) {
+      await mobileMenu.click();
+    }
     await page.getByRole("button", { name: "Kanban Board" }).click();
     await expect(page.getByTestId("board-columns")).toBeVisible();
 
@@ -172,7 +176,59 @@ test.describe("ORISIS account & theme experience", () => {
     await expect(dialog).toBeHidden();
     await expect(newTaskBtn).toBeFocused();
 
+    // Create, edit, move, delete & undo task
+    await newTaskBtn.click();
+    await expect(dialog).toBeVisible();
+    await dialog.getByLabel("Title").fill("E2E sticky note");
+    await dialog.getByLabel("Details").fill("Verify redesign end to end.");
+    await dialog.getByLabel("Lane").selectOption("design");
+    await dialog.getByRole("button", { name: "Create task" }).click();
+    await expect(page.getByRole("heading", { name: "E2E sticky note" })).toBeVisible();
+
+    await page.getByRole("button", { name: "Move card E2E sticky note" }).click();
+    await page.getByRole("menuitem", { name: "Done" }).click();
+    await expect(page.getByTestId("column-col-done").getByRole("heading", { name: "E2E sticky note" })).toBeVisible();
+
+    await page.getByRole("button", { name: "Delete card E2E sticky note" }).click();
+    await expect(page.getByRole("heading", { name: "E2E sticky note" })).toBeHidden();
+    await page.getByRole("button", { name: "Undo" }).click();
+    await expect(page.getByRole("heading", { name: "E2E sticky note" })).toBeVisible();
+
+    // Capture redesign screenshots (light & dark) at 1440px and 375px
+    const isMobile = (page.viewportSize()?.width ?? 1440) < 640;
+    const tag = isMobile ? "375" : "1440";
+    if (!isMobile) {
+      await page.setViewportSize({ width: 1440, height: 900 });
+    } else {
+      await page.setViewportSize({ width: 375, height: 812 });
+    }
+    // Wait briefly for transient toasts to auto-dismiss for clean screenshots
+    await expect(page.locator(".toast-item")).toHaveCount(0, { timeout: 8000 });
+    await page.evaluate(() => window.scrollTo(0, 0));
+    const toggle = page.locator("button.theme-toggle");
+    if ((await page.locator("html").getAttribute("data-theme")) !== "day") {
+      await toggle.click();
+      await expect(page.locator("html")).toHaveAttribute("data-theme", "day");
+    }
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: `test-results/board-${tag}-light.png`, fullPage: false });
+    await toggle.click();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "night");
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: `test-results/board-${tag}-dark.png`, fullPage: false });
+    if (!isMobile) {
+      await page.getByRole("button", { name: "Swimlanes" }).click();
+      await toggle.click();
+      await expect(page.locator("html")).toHaveAttribute("data-theme", "day");
+      await page.waitForTimeout(300);
+      await page.screenshot({ path: `test-results/swimlanes-1440-light.png`, fullPage: false });
+    }
+
     // Sign out clears session and returns to login screen
+    if (await mobileMenu.isVisible()) {
+      await mobileMenu.click();
+    }
+    await page.locator("button.sidebar-account").scrollIntoViewIfNeeded();
     await page.locator("button.sidebar-account").click();
     await page.getByRole("menuitem", { name: "Sign out" }).click();
     await expect(page.getByRole("heading", { name: "Welcome back" })).toBeVisible();

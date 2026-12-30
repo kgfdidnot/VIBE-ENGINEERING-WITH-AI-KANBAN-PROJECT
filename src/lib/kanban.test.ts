@@ -1,14 +1,18 @@
 import { describe, expect, it } from "vitest";
 import {
+  BOARD_SCHEMA_VERSION,
   boardPayloadKey,
   boardReducer,
   getAssigneeAccent,
   getInitials,
   getTeamMembers,
   INITIAL_BOARD,
+  isCardOverdue,
+  migrateBoard,
   resolveSaveResult,
   TEAM_ROSTER,
 } from "./kanban";
+import { buildBoardExportJson, parseBoardImportJson } from "./boardIO";
 
 describe("board persistence", () => {
   it("treats only the latest save as authoritative and skips identical payloads", () => {
@@ -199,5 +203,115 @@ describe("assignee and team helpers", () => {
   it("aggregates only actual assignees from cards", () => {
     const team = getTeamMembers(INITIAL_BOARD.columns);
     expect(team).toEqual([{ name: "Unassigned", count: 10, accent: getAssigneeAccent("Unassigned") }]);
+  });
+});
+
+describe("migration, undo, duplicate, move, and JSON IO", () => {
+  it("duplicates, deletes, and restores a card at its original position", () => {
+    const duplicated = boardReducer(INITIAL_BOARD, {
+      type: "DUPLICATE_CARD",
+      columnId: "col-backlog",
+      cardId: "card-1",
+      newId: "card-1-copy",
+    });
+    expect(duplicated.columns[0].cards.map((c) => c.id)).toEqual([
+      "card-1",
+      "card-1-copy",
+      "card-2",
+    ]);
+    expect(duplicated.columns[0].cards[1].title).toBe(
+      "Define Q4 onboarding metrics (copy)"
+    );
+
+    const origCard = INITIAL_BOARD.columns[0].cards[0];
+    const deleted = boardReducer(INITIAL_BOARD, {
+      type: "DELETE_CARD",
+      columnId: "col-backlog",
+      cardId: "card-1",
+    });
+    const restored = boardReducer(deleted, {
+      type: "RESTORE_CARD",
+      columnId: "col-backlog",
+      card: origCard,
+      index: 0,
+    });
+    expect(restored.columns[0].cards.map((c) => c.id)).toEqual([
+      "card-1",
+      "card-2",
+    ]);
+  });
+
+  it("moves a card across columns and lanes with MOVE_CARD_TO", () => {
+    const moved = boardReducer(INITIAL_BOARD, {
+      type: "MOVE_CARD_TO",
+      columnId: "col-backlog",
+      cardId: "card-1",
+      targetColumnId: "col-done",
+      targetLane: "design",
+    });
+    expect(moved.columns[0].cards.map((c) => c.id)).toEqual(["card-2"]);
+    const arrived = moved.columns[4].cards.find((c) => c.id === "card-1");
+    expect(arrived?.lane).toBe("design");
+  });
+
+  it("migrates legacy boards idempotently and handles corrupt inputs safely", () => {
+    const legacy = {
+      columns: [
+        {
+          id: "col-backlog",
+          title: "Backlog",
+          accent: "primary",
+          cards: [
+            { id: "c1", title: "Task", details: "", assignee: "Maya Lin" },
+          ],
+        },
+      ],
+    };
+    const first = migrateBoard(legacy, new Set(["Maya Lin"]));
+    expect(first.migrated).toBe(true);
+    expect(first.backup).toBeTruthy();
+    expect(first.board.schemaVersion).toBe(BOARD_SCHEMA_VERSION);
+    expect(first.board.columns[0].cards[0].assignee).toBe("Unassigned");
+
+    const second = migrateBoard(first.board);
+    expect(second.migrated).toBe(false);
+    expect(second.backup).toBeUndefined();
+
+    expect(migrateBoard("corrupt").board).toBe(INITIAL_BOARD);
+    expect(migrateBoard({ columns: [] }).board).toBe(INITIAL_BOARD);
+  });
+
+  it("detects overdue dates accurately", () => {
+    expect(
+      isCardOverdue(
+        { id: "a", title: "Old", details: "", assignee: "Unassigned", dueDate: "2026-01-01" },
+        "2026-12-30"
+      )
+    ).toBe(true);
+    expect(
+      isCardOverdue(
+        { id: "b", title: "Future", details: "", assignee: "Unassigned", dueDate: "2027-01-01" },
+        "2026-12-30"
+      )
+    ).toBe(false);
+    expect(
+      isCardOverdue({ id: "c", title: "None", details: "", assignee: "Unassigned" }, "2026-12-30")
+    ).toBe(false);
+  });
+
+  it("exports and validates imported JSON safely", () => {
+    const json = buildBoardExportJson(INITIAL_BOARD, []);
+    const ok = parseBoardImportJson(json);
+    expect(ok.ok).toBe(true);
+    if (ok.ok) {
+      expect(ok.columnCount).toBe(5);
+      expect(ok.cardCount).toBe(10);
+    }
+
+    const badJson = parseBoardImportJson("{not json");
+    expect(badJson.ok).toBe(false);
+
+    const missingCols = parseBoardImportJson(JSON.stringify({ hello: "world" }));
+    expect(missingCols.ok).toBe(false);
   });
 });
