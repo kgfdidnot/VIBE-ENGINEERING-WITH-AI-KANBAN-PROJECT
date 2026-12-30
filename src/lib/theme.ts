@@ -2,8 +2,8 @@ export type ThemePreference = "light" | "dark" | "system";
 export type ResolvedTheme = "day" | "night";
 
 export const THEME_STORAGE_KEY = "orisis-theme";
-export const THEME_COLOR_DAY = "#EEF1F4";
-export const THEME_COLOR_NIGHT = "#12161D";
+export const THEME_COLOR_DAY = "#f5f7fb";
+export const THEME_COLOR_NIGHT = "#0e1420";
 
 export function normalizeThemePreference(raw: string | null | undefined): ThemePreference {
   if (raw === "light" || raw === "day") return "light";
