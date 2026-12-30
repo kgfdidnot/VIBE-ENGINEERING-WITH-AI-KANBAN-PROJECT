@@ -9,6 +9,7 @@ import {
 import type { ResolvedTheme } from "@/lib/theme";
 import { BrandMark } from "./BrandMark";
 import { PortraitAvatar } from "./PortraitAvatar";
+import { ThemePicker } from "./ThemePicker";
 import { ThemeToggle } from "./ThemeToggle";
 
 export type WorkspacePage = "Overview" | "My Tasks" | "Kanban Board" | "Projects" | "Calendar" | "Team" | "Activity" | "Reports" | "Settings" | "Help & Support";
@@ -157,6 +158,7 @@ export function WorkspaceChrome({ activePage, onNavigate, userName, userEmail, w
         <nav className="sidebar-nav" aria-label="Workspace navigation">
           {NAV_GROUPS.map((group) => <div className="nav-group" key={group.label}><p className="nav-group-label">{!collapsed && group.label}</p>{group.items.map(({ name, icon: Icon }) => <button key={name} aria-label={name} className={`nav-item${activePage === name ? " active" : ""}`} onClick={() => navigate(name)} title={collapsed ? name : undefined} aria-current={activePage === name ? "page" : undefined}><Icon size={17} strokeWidth={1.8} /><span>{!collapsed && name}</span></button>)}</div>)}
         </nav>
+        {!collapsed && <div className="sidebar-theme-picker"><ThemePicker /></div>}
         <button
           ref={profileTriggerRef}
           type="button"
