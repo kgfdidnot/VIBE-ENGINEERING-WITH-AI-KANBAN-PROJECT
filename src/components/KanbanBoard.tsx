@@ -62,7 +62,7 @@ import {
   type LaneId,
   type Project,
 } from "@/lib/kanban";
-import { supabase } from "@/lib/supabase";
+import { getAuthRedirectUrl, supabase } from "@/lib/supabase";
 import { KanbanCard } from "./KanbanCard";
 import { KanbanColumn } from "./KanbanColumn";
 import {
@@ -250,6 +250,7 @@ export function KanbanBoard({
   const [inviteMessage, setInviteMessage] = useState("");
   const [teamError, setTeamError] = useState("");
   const [boardReady, setBoardReady] = useState(!boardOwnerId);
+  const boardRowExistsRef = useRef(false);
   const [saveError, setSaveError] = useState("");
   const {
     preference: themePreference,
@@ -396,6 +397,7 @@ export function KanbanBoard({
     const client = supabase;
     if (!boardOwnerId || !client) return;
     let active = true;
+    boardRowExistsRef.current = false;
     void (async () => {
       const { data, error } = await client
         .from("user_boards")
@@ -406,6 +408,7 @@ export function KanbanBoard({
       if (error) {
         setSaveError(`Could not load your board: ${error.message}`);
       } else if (data?.board) {
+        boardRowExistsRef.current = true;
         const saved = data.board as Record<string, unknown>;
         const { board: migratedBoard, migrated, backup } = migrateBoard(
           saved,
@@ -434,27 +437,28 @@ export function KanbanBoard({
     // Never write to storage while actively dragging (write on drop).
     if (!boardOwnerId || !client || !boardReady || activeDrag !== null) return;
     const timer = window.setTimeout(() => {
-      void client
-        .from("user_boards")
-        .upsert({
-          owner_id: boardOwnerId,
-          board: {
-            ...board,
-            schemaVersion: BOARD_SCHEMA_VERSION,
-            projects,
-            activities,
-          },
-          updated_at: new Date().toISOString(),
-        })
-        .then(({ error }) => {
-          if (error) {
-            const msg = `Could not save changes: ${error.message}`;
-            setSaveError(msg);
-            pushToast({ message: msg, variant: "error" });
-          } else {
-            setSaveError("");
-          }
-        });
+      const payload = {
+        board: {
+          ...board,
+          schemaVersion: BOARD_SCHEMA_VERSION,
+          projects,
+          activities,
+        },
+        updated_at: new Date().toISOString(),
+      };
+      const query = boardRowExistsRef.current
+        ? client.from("user_boards").update(payload).eq("owner_id", boardOwnerId)
+        : client.from("user_boards").upsert({ owner_id: boardOwnerId, ...payload });
+      void query.then(({ error }) => {
+        if (error) {
+          const msg = `Could not save changes: ${error.message}`;
+          setSaveError(msg);
+          pushToast({ message: msg, variant: "error" });
+        } else {
+          boardRowExistsRef.current = true;
+          setSaveError("");
+        }
+      });
     }, 350);
     return () => window.clearTimeout(timer);
   }, [board, projects, activities, boardReady, boardOwnerId, activeDrag, pushToast]);
@@ -801,33 +805,48 @@ export function KanbanBoard({
       setTeamError("You already belong to this workspace.");
       return;
     }
-    const { data, error } = await supabase
-      .from("workspace_invites")
-      .insert({
-        workspace_id: workspaceId,
-        invited_email: targetEmail,
-        role: inviteRole,
-        created_by: userId,
-      })
-      .select("id, invited_email, role, created_at")
-      .single();
-    if (error || !data) {
-      setTeamError(error?.message ?? "The invitation could not be created.");
-      return;
+    const existingInvite = workspaceInvites.find(
+      (invite) => invite.invited_email.toLowerCase() === targetEmail
+    );
+    let inviteRecord = existingInvite ?? null;
+    let isNewInvite = false;
+
+    if (!inviteRecord) {
+      const { data, error } = await supabase
+        .from("workspace_invites")
+        .insert({
+          workspace_id: workspaceId,
+          invited_email: targetEmail,
+          role: inviteRole,
+          created_by: userId,
+        })
+        .select("id, invited_email, role, created_at")
+        .single();
+      if (error || !data) {
+        setTeamError(error?.message ?? "The invitation could not be created.");
+        return;
+      }
+      inviteRecord = data as WorkspaceInvite;
+      isNewInvite = true;
     }
+
     const { error: emailError } = await supabase.auth.signInWithOtp({
       email: targetEmail,
       options: {
         shouldCreateUser: true,
-        emailRedirectTo: `${window.location.origin}/?invite=${data.id}`,
+        emailRedirectTo: getAuthRedirectUrl(`/?invite=${inviteRecord.id}`),
       },
     });
     if (emailError) {
-      await supabase.from("workspace_invites").delete().eq("id", data.id);
+      if (isNewInvite) {
+        await supabase.from("workspace_invites").delete().eq("id", inviteRecord.id);
+      }
       setTeamError(emailError.message);
       return;
     }
-    setWorkspaceInvites((current) => [data as WorkspaceInvite, ...current]);
+    if (isNewInvite) {
+      setWorkspaceInvites((current) => [inviteRecord, ...current]);
+    }
     const sentMsg = `Invitation email sent to ${targetEmail}.`;
     setInviteMessage(sentMsg);
     pushToast({ message: sentMsg, variant: "success" });

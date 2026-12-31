@@ -6,7 +6,7 @@ import {
   AlertCircle, ArrowRight, Check, Eye, EyeOff, Loader2,
   LockKeyhole, Mail, ShieldCheck, UserRound,
 } from "lucide-react";
-import { setRememberSession, supabase } from "@/lib/supabase";
+import { getAuthRedirectUrl, setRememberSession, supabase } from "@/lib/supabase";
 import { BrandMark } from "./BrandMark";
 import { KanbanBoard } from "./KanbanBoard";
 import { ThemePicker } from "./ThemePicker";
@@ -15,7 +15,8 @@ import { useTheme } from "./ThemeProvider";
 import { useSpotlight } from "@/lib/useSpotlight";
 import type { WorkspaceOption } from "./WorkspaceChrome";
 
-export type AuthMode = "signin" | "signup" | "forgot" | "reset" | "verify";
+export type AuthMode = "signin" | "signup" | "forgot" | "reset" | "verify" | "invite" | "expired";
+type ExpiredLinkKind = "reset" | "invite" | "verify";
 
 interface AuthGateProps {
   initialMode?: AuthMode;
@@ -28,10 +29,12 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 function parseUrlParams(): {
   isResetRoute: boolean;
   hasRecoveryToken: boolean;
+  inviteId: string | null;
   linkError: string;
+  expiredKind: ExpiredLinkKind | null;
 } {
   if (typeof window === "undefined") {
-    return { isResetRoute: false, hasRecoveryToken: false, linkError: "" };
+    return { isResetRoute: false, hasRecoveryToken: false, inviteId: null, linkError: "", expiredKind: null };
   }
   const searchParams = new URLSearchParams(window.location.search);
   const hashRaw = window.location.hash.startsWith("#")
@@ -44,7 +47,9 @@ function parseUrlParams(): {
   const errorDesc = hashParams.get("error_description") ?? searchParams.get("error_description");
   const typeParam = hashParams.get("type") ?? searchParams.get("type");
   const modeParam = searchParams.get("mode");
+  const inviteId = searchParams.get("invite");
   const isResetPath = window.location.pathname === "/reset-password";
+  const isResetRoute = isResetPath || modeParam === "reset" || typeParam === "recovery";
 
   const hasRecoveryToken =
     typeParam === "recovery" ||
@@ -52,16 +57,26 @@ function parseUrlParams(): {
     Boolean(searchParams.get("code") && (isResetPath || modeParam === "reset"));
 
   let linkError = "";
-  if (errorCode === "otp_expired" || errorParam === "access_denied") {
-    linkError = "This password reset link has expired or has already been used. Please request a new one.";
-  } else if (errorParam || errorDesc) {
-    linkError = "This verification or recovery link is no longer valid. Please request a fresh link.";
+  let expiredKind: ExpiredLinkKind | null = null;
+  if (errorCode === "otp_expired" || errorParam === "access_denied" || errorParam || errorDesc) {
+    if (inviteId || typeParam === "invite") {
+      expiredKind = "invite";
+      linkError = "This invitation link has expired or has already been used. Request a new link below.";
+    } else if (isResetRoute) {
+      expiredKind = "reset";
+      linkError = "This password reset link has expired or has already been used. Request a new link below.";
+    } else {
+      expiredKind = "verify";
+      linkError = "This verification link has expired or has already been used. Request a new link below.";
+    }
   }
 
   return {
-    isResetRoute: isResetPath || modeParam === "reset" || typeParam === "recovery" || Boolean(linkError && isResetPath),
+    isResetRoute: isResetRoute || Boolean(linkError && isResetPath),
     hasRecoveryToken,
+    inviteId,
     linkError,
+    expiredKind,
   };
 }
 
@@ -103,6 +118,8 @@ export function AuthGate({ initialMode = "signin" }: AuthGateProps) {
   const [ready, setReady] = useState(!supabase);
   const [mode, setMode] = useState<AuthMode>(initialMode);
   const [recoveryReady, setRecoveryReady] = useState(false);
+  const [pendingInviteId, setPendingInviteId] = useState<string | null>(null);
+  const [expiredKind, setExpiredKind] = useState<ExpiredLinkKind>("verify");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -139,13 +156,24 @@ export function AuthGate({ initialMode = "signin" }: AuthGateProps) {
       setReady(true);
 
       if (parsed.linkError) {
-        setMode("reset");
+        setExpiredKind(parsed.expiredKind ?? "verify");
+        setPendingInviteId(parsed.inviteId);
+        setMode("expired");
         setError(parsed.linkError);
         setRecoveryReady(false);
       } else if (parsed.hasRecoveryToken || parsed.isResetRoute || initialMode === "reset") {
         setMode("reset");
         if (data.session) {
           setRecoveryReady(true);
+        }
+      } else if (parsed.inviteId) {
+        setPendingInviteId(parsed.inviteId);
+        if (data.session) {
+          const existingName = data.session.user.user_metadata?.full_name;
+          if (typeof existingName === "string" && existingName.trim()) {
+            setName((prev) => prev || existingName);
+          }
+          setMode("invite");
         }
       }
     });
@@ -161,9 +189,25 @@ export function AuthGate({ initialMode = "signin" }: AuthGateProps) {
         setWorkspaceId("");
         setWorkspaceReady(false);
         setRecoveryReady(false);
+        setPendingInviteId(null);
         setMode("signin");
-      } else {
-        setWorkspaceReady(false);
+      } else if (nextSession) {
+        const parsed = parseUrlParams();
+        if (parsed.linkError) {
+          setExpiredKind(parsed.expiredKind ?? "verify");
+          setPendingInviteId(parsed.inviteId);
+          setMode("expired");
+          setError(parsed.linkError);
+        } else if (parsed.inviteId) {
+          setPendingInviteId(parsed.inviteId);
+          const existingName = nextSession.user.user_metadata?.full_name;
+          if (typeof existingName === "string" && existingName.trim()) {
+            setName((prev) => prev || existingName);
+          }
+          setMode("invite");
+        } else {
+          setWorkspaceReady(false);
+        }
       }
     });
 
@@ -174,7 +218,7 @@ export function AuthGate({ initialMode = "signin" }: AuthGateProps) {
   }, [initialMode]);
 
   useEffect(() => {
-    if (!session || !supabase || mode === "reset") return;
+    if (!session || !supabase || mode === "reset" || mode === "invite" || mode === "expired") return;
     let active = true;
     void (async () => {
       const inviteId = new URLSearchParams(window.location.search).get("invite");
@@ -234,16 +278,19 @@ export function AuthGate({ initialMode = "signin" }: AuthGateProps) {
     if (nextMode !== "reset" && typeof window !== "undefined" && window.location.pathname === "/reset-password") {
       window.history.replaceState({}, "", "/");
     }
+    if (nextMode !== "expired" && nextMode !== "invite" && typeof window !== "undefined" && window.location.hash) {
+      window.history.replaceState({}, "", window.location.pathname + window.location.search);
+    }
   }
 
   function validateForm(): FieldErrors {
     const errors: FieldErrors = {};
     const trimmedEmail = email.trim();
 
-    if (mode === "signup" && !name.trim()) {
+    if ((mode === "signup" || mode === "invite") && !name.trim()) {
       errors.name = "Please enter your full name.";
     }
-    if (mode !== "reset" && mode !== "verify") {
+    if (mode !== "reset" && mode !== "verify" && mode !== "invite") {
       if (!trimmedEmail) {
         errors.email = "Please enter your email address.";
       } else if (!EMAIL_PATTERN.test(trimmedEmail)) {
@@ -253,10 +300,10 @@ export function AuthGate({ initialMode = "signin" }: AuthGateProps) {
     if (mode === "signin" && !password) {
       errors.password = "Please enter your password.";
     }
-    if ((mode === "signup" || mode === "reset") && password.length < 8) {
+    if ((mode === "signup" || mode === "reset" || mode === "invite") && password.length < 8) {
       errors.password = "Use at least 8 characters for your password.";
     }
-    if ((mode === "signup" || mode === "reset") && password !== confirmPassword) {
+    if ((mode === "signup" || mode === "reset" || mode === "invite") && password !== confirmPassword) {
       errors.confirmPassword = "Your passwords do not match.";
     }
     if (mode === "signup" && !termsAccepted) {
@@ -264,6 +311,59 @@ export function AuthGate({ initialMode = "signin" }: AuthGateProps) {
     }
 
     return errors;
+  }
+
+  async function completeInviteJoin(skipPasswordUpdate = false) {
+    if (!supabase || !session) return;
+    const inviteId = pendingInviteId ?? new URLSearchParams(window.location.search).get("invite");
+    if (!inviteId) {
+      setError("This invitation link is missing its invite ID.");
+      return;
+    }
+
+    if (!skipPasswordUpdate) {
+      const trimmedName = name.trim();
+      const { error: updateError } = await supabase.auth.updateUser({
+        password,
+        data: trimmedName ? { full_name: trimmedName } : undefined,
+      });
+      if (updateError) {
+        setError(toFriendlyAuthError(updateError.message));
+        return;
+      }
+    }
+
+    const { data: acceptedWorkspaceId, error: inviteError } = await supabase.rpc("accept_orisis_invite", {
+      invite_id: inviteId,
+    });
+    if (inviteError) {
+      if (inviteError.message.toLowerCase().includes("expired") || inviteError.message.toLowerCase().includes("invalid")) {
+        setExpiredKind("invite");
+        setEmail(session.user.email ?? "");
+        setMode("expired");
+        setError(inviteError.message);
+      } else {
+        setError(inviteError.message);
+      }
+      return;
+    }
+
+    if (typeof acceptedWorkspaceId === "string" && acceptedWorkspaceId) {
+      try {
+        window.localStorage.setItem("orisis-workspace", acceptedWorkspaceId);
+      } catch {
+        // Ignore storage failures.
+      }
+    }
+
+    setPassword("");
+    setConfirmPassword("");
+    setPendingInviteId(null);
+    if (typeof window !== "undefined") {
+      window.history.replaceState({}, "", "/");
+    }
+    setWorkspaceReady(false);
+    setMode("signin");
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -290,7 +390,10 @@ export function AuthGate({ initialMode = "signin" }: AuthGateProps) {
         const { data, error: authError } = await supabase.auth.signUp({
           email: email.trim(),
           password,
-          options: { data: { full_name: name.trim() } },
+          options: {
+            data: { full_name: name.trim() },
+            emailRedirectTo: getAuthRedirectUrl("/"),
+          },
         });
         if (authError) {
           const lower = authError.message.toLowerCase();
@@ -308,7 +411,7 @@ export function AuthGate({ initialMode = "signin" }: AuthGateProps) {
         }
       } else if (mode === "forgot") {
         const { error: authError } = await supabase.auth.resetPasswordForEmail(email.trim(), {
-          redirectTo: `${window.location.origin}/reset-password`,
+          redirectTo: getAuthRedirectUrl("/reset-password"),
         });
         if (authError && (authError.message.toLowerCase().includes("rate limit") || authError.message.toLowerCase().includes("fetch"))) {
           setError(toFriendlyAuthError(authError.message));
@@ -329,6 +432,42 @@ export function AuthGate({ initialMode = "signin" }: AuthGateProps) {
           setMode("signin");
           setMessage("Your password has been updated.");
         }
+      } else if (mode === "invite") {
+        await completeInviteJoin(false);
+      } else if (mode === "expired") {
+        const targetEmail = email.trim();
+        let authError: { message: string } | null = null;
+        if (expiredKind === "reset") {
+          const res = await supabase.auth.resetPasswordForEmail(targetEmail, {
+            redirectTo: getAuthRedirectUrl("/reset-password"),
+          });
+          authError = res.error;
+        } else if (expiredKind === "invite") {
+          const res = await supabase.auth.signInWithOtp({
+            email: targetEmail,
+            options: {
+              shouldCreateUser: true,
+              emailRedirectTo: getAuthRedirectUrl(pendingInviteId ? `/?invite=${pendingInviteId}` : "/"),
+            },
+          });
+          authError = res.error;
+        } else {
+          const res = await supabase.auth.resend({
+            type: "signup",
+            email: targetEmail,
+            options: { emailRedirectTo: getAuthRedirectUrl("/") },
+          });
+          authError = res.error;
+        }
+
+        if (authError && (authError.message.toLowerCase().includes("rate limit") || authError.message.toLowerCase().includes("fetch"))) {
+          setError(toFriendlyAuthError(authError.message));
+        } else {
+          if (typeof window !== "undefined") {
+            window.history.replaceState({}, "", pendingInviteId ? `/?invite=${pendingInviteId}` : "/");
+          }
+          setMessage(`A new link has been sent to ${targetEmail}. Check your inbox.`);
+        }
       } else {
         const { error: authError } = await supabase.auth.signInWithPassword({
           email: email.trim(),
@@ -346,6 +485,22 @@ export function AuthGate({ initialMode = "signin" }: AuthGateProps) {
     }
   }
 
+  async function handleSkipPasswordJoin() {
+    if (!supabase || busy || submittingRef.current) return;
+    setMessage("");
+    setError("");
+    submittingRef.current = true;
+    setBusy(true);
+    try {
+      await completeInviteJoin(true);
+    } catch {
+      setError("We couldn’t complete your invitation right now. Please try again.");
+    } finally {
+      submittingRef.current = false;
+      setBusy(false);
+    }
+  }
+
   async function resendVerification() {
     if (!supabase || busy || submittingRef.current) return;
     submittingRef.current = true;
@@ -353,7 +508,11 @@ export function AuthGate({ initialMode = "signin" }: AuthGateProps) {
     setMessage("");
     setError("");
     try {
-      const { error: authError } = await supabase.auth.resend({ type: "signup", email: email.trim() });
+      const { error: authError } = await supabase.auth.resend({
+        type: "signup",
+        email: email.trim(),
+        options: { emailRedirectTo: getAuthRedirectUrl("/") },
+      });
       if (authError && (authError.message.toLowerCase().includes("rate limit") || authError.message.toLowerCase().includes("fetch"))) {
         setError(toFriendlyAuthError(authError.message));
       } else {
@@ -384,8 +543,8 @@ export function AuthGate({ initialMode = "signin" }: AuthGateProps) {
   }
 
   if (!ready) return <AuthLoading />;
-  if (session && mode !== "reset" && !workspaceReady) return <AuthLoading />;
-  if (session && mode !== "reset") {
+  if (session && mode !== "reset" && mode !== "invite" && mode !== "expired" && !workspaceReady) return <AuthLoading />;
+  if (session && mode !== "reset" && mode !== "invite" && mode !== "expired") {
     const activeWorkspace = workspaces.find((workspace) => workspace.id === workspaceId) ?? workspaces[0];
     return (
       <KanbanBoard
@@ -412,9 +571,17 @@ export function AuthGate({ initialMode = "signin" }: AuthGateProps) {
           ? isExpiredOrMissingReset
             ? "Reset link unavailable"
             : "Choose a new password"
-          : mode === "verify"
-            ? "Verify your email"
-            : "Welcome back";
+          : mode === "invite"
+            ? "Join your team"
+            : mode === "expired"
+              ? expiredKind === "invite"
+                ? "Invitation link expired"
+                : expiredKind === "reset"
+                  ? "Reset link expired"
+                  : "Verification link expired"
+              : mode === "verify"
+                ? "Verify your email"
+                : "Welcome back";
 
   const description =
     mode === "signup"
@@ -425,9 +592,13 @@ export function AuthGate({ initialMode = "signin" }: AuthGateProps) {
           ? isExpiredOrMissingReset
             ? "This recovery link may have expired or was opened without an active reset session."
             : "Use a new password you haven’t used before."
-          : mode === "verify"
-            ? `We sent a verification email to ${email || "your inbox"}. Confirm it to finish setting up your account.`
-            : "Sign in to pick up where your team left off.";
+          : mode === "invite"
+            ? `You’ve been invited as ${session?.user.email ?? "a team member"}. Set your password to accept and join the workspace.`
+            : mode === "expired"
+              ? "Enter your email address below and we’ll send you a fresh link."
+              : mode === "verify"
+                ? `We sent a verification email to ${email || "your inbox"}. Confirm it to finish setting up your account.`
+                : "Sign in to pick up where your team left off.";
 
   const nameId = `${baseId}-name`;
   const emailId = `${baseId}-email`;
@@ -499,13 +670,13 @@ export function AuthGate({ initialMode = "signin" }: AuthGateProps) {
                   className="auth-submit"
                   onClick={() => switchMode("forgot")}
                 >
-                  Request a new reset link
+                  Send a new link
                 </button>
               </div>
             ) : (
               <form className="auth-form" onSubmit={handleSubmit} noValidate>
                 <fieldset className="auth-fieldset" disabled={busy}>
-                  {mode === "signup" && (
+                  {(mode === "signup" || mode === "invite") && (
                     <div className="auth-field">
                       <label className="auth-label" htmlFor={nameId}>Full name</label>
                       <div className={`auth-input-wrap${fieldErrors.name ? " has-error" : ""}`}>
@@ -531,7 +702,7 @@ export function AuthGate({ initialMode = "signin" }: AuthGateProps) {
                     </div>
                   )}
 
-                  {mode !== "reset" && mode !== "verify" && (
+                  {mode !== "reset" && mode !== "verify" && mode !== "invite" && (
                     <div className="auth-field">
                       <label className="auth-label" htmlFor={emailId}>Email address</label>
                       <div className={`auth-input-wrap${fieldErrors.email ? " has-error" : ""}`}>
@@ -559,10 +730,10 @@ export function AuthGate({ initialMode = "signin" }: AuthGateProps) {
                     </div>
                   )}
 
-                  {(mode === "signin" || mode === "signup" || mode === "reset") && (
+                  {(mode === "signin" || mode === "signup" || mode === "reset" || mode === "invite") && (
                     <div className="auth-field">
                       <label className="auth-label" htmlFor={passwordId}>
-                        {mode === "reset" ? "New password" : "Password"}
+                        {mode === "reset" || mode === "invite" ? "New password" : "Password"}
                       </label>
                       <div className={`auth-input-wrap${fieldErrors.password ? " has-error" : ""}`}>
                         <LockKeyhole size={17} aria-hidden="true" />
@@ -572,7 +743,7 @@ export function AuthGate({ initialMode = "signin" }: AuthGateProps) {
                           required
                           minLength={mode === "signin" ? undefined : 8}
                           type={showPassword ? "text" : "password"}
-                          autoComplete={mode === "signup" || mode === "reset" ? "new-password" : "current-password"}
+                          autoComplete={mode === "signup" || mode === "reset" || mode === "invite" ? "new-password" : "current-password"}
                           aria-invalid={Boolean(fieldErrors.password)}
                           aria-describedby={fieldErrors.password ? `${passwordId}-err` : undefined}
                           value={password}
@@ -598,7 +769,7 @@ export function AuthGate({ initialMode = "signin" }: AuthGateProps) {
                     </div>
                   )}
 
-                  {(mode === "signup" || mode === "reset") && (
+                  {(mode === "signup" || mode === "reset" || mode === "invite") && (
                     <div className="auth-field">
                       <label className="auth-label" htmlFor={confirmId}>Confirm password</label>
                       <div className={`auth-input-wrap${fieldErrors.confirmPassword ? " has-error" : ""}`}>
@@ -702,8 +873,22 @@ export function AuthGate({ initialMode = "signin" }: AuthGateProps) {
                               ? "Send reset link"
                               : mode === "reset"
                                 ? "Update password"
-                                : "Sign in"}
+                                : mode === "invite"
+                                  ? "Set password & join team"
+                                  : mode === "expired"
+                                    ? "Send a new link"
+                                    : "Sign in"}
                       </span>
+                    </button>
+                  )}
+                  {mode === "invite" && (
+                    <button
+                      type="button"
+                      className="text-button"
+                      disabled={busy || !supabase}
+                      onClick={() => void handleSkipPasswordJoin()}
+                    >
+                      Already have a password? Join workspace
                     </button>
                   )}
                 </fieldset>

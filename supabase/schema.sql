@@ -162,9 +162,16 @@ create policy "Workspace members can read board"
       where w.owner_id = user_boards.owner_id and public.is_orisis_workspace_member(w.id)
     )
   );
-create policy "Owners create board"
+drop policy if exists "Owners create board" on public.user_boards;
+drop policy if exists "Workspace members create board" on public.user_boards;
+create policy "Workspace members create board"
   on public.user_boards for insert to authenticated
-  with check (owner_id = (select auth.uid()));
+  with check (
+    owner_id = (select auth.uid()) or exists (
+      select 1 from public.workspaces w
+      where w.owner_id = user_boards.owner_id and public.is_orisis_workspace_member(w.id)
+    )
+  );
 create policy "Workspace members update board"
   on public.user_boards for update to authenticated
   using (

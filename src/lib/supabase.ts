@@ -21,6 +21,16 @@ const authStorage = {
   },
 };
 
+export function getAuthRedirectUrl(path = "/"): string {
+  const configuredOrigin = process.env.NEXT_PUBLIC_SITE_URL?.trim().replace(/\/+$/, "");
+  const origin =
+    configuredOrigin ||
+    (typeof window !== "undefined" ? window.location.origin : "");
+  if (!origin) return path;
+  const normalizedPath = path.startsWith("/") ? path : `/${path}`;
+  return `${origin}${normalizedPath}`;
+}
+
 export const supabase =
   supabaseUrl && supabaseKey
     ? createClient(supabaseUrl, supabaseKey, { auth: { storage: authStorage } })
